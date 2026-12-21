@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Arranjador Looper</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    padding: 12px;
+    background: #111318;
+    color: #f3f4f6;
+    font-family: system-ui, -apple-system, sans-serif;
+  }
+  .card {
+    background: #1b1f2a;
+    border: 1px solid #2d3446;
+    border-radius: 12px;
+    padding: 12px;
+    margin-bottom: 12px;
+  }
+  .row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  label {
+    font-size: 12px;
+    color: #9ca3af;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1;
+    min-width: 82px;
+  }
+  input[type="number"], input[type="range"], textarea {
+    width: 100%;
+    padding: 8px;
+    border-radius: 8px;
+    border: 1px solid #374151;
+    background: #0f1218;
+    color: #fff;
+    font-size: 14px;
+  }
+  textarea {
+    font-family: monospace;
+    font-size: 12px;
+    min-height: 76px;
+    resize: vertical;
+  }
+  button {
+    border: none;
+    border-radius: 10px;
+    padding: 11px 12px;
+    font-weight: 700;
+    font-size: 13px;
+    color: #fff;
+    background: #374151;
+    cursor: pointer;
+  }
+  button:active { transform: scale(0.98); }
+  .btn-load { background: #2563eb; width: 100%; margin-bottom: 8px; font-size: 14px; }
+  .btn-main { flex: 1; padding: 18px 10px; font-size: 16px; background: #1f2937; border: 2px solid #374151; }
+  .btn-main.active { background: #16a34a; border-color: #4ade80; }
+  .btn-main.queued { background: #ca8a04; border-color: #fde047; }
+  .btn-fill { flex: 1; padding: 18px 10px; font-size: 16px; background: #7c2d12; border: 2px solid #ea580c; }
+  .btn-fill.active { background: #ea580c; border-color: #fdba74; }
+  .btn-stop { background: #dc2626; width: 100%; margin-top: 10px; padding: 14px; font-size: 15px; }
+  .btn-sec { background: #334155; font-size: 12px; padding: 8px 10px; }
+  .btn-sec.selected { background: #2563eb; }
+  .btn-key.listening { background: #d97706; }
+  canvas {
+    width: 100%;
+    height: 124px;
+    background: #0b0d12;
+    border-radius: 8px;
+    display: block;
+    margin-top: 8px;
+    touch-action: none;
+  }
+  .hint {
+    font-size: 11px;
+    color: #9ca3af;
+    margin-top: 5px;
+  }
+  #status {
+    font-size: 12px;
+    color: #93c5fd;
+    margin-top: 6px;
+  }
+  .section-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: #cbd5e1;
+    margin-bottom: 8px;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+  }
+</style>
+</head>
+<body>
+
+<div class="card">
+  <button class="btn-load" id="btnLoad">Carregar MP3 / WAV</button>
+  <input type="file" id="fileInput" accept="audio/*" style="display:none">
+  <div class="row">
+    <label>BPM
+      <input type="number" id="bpmInput" value="120" min="40" max="260" step="0.5">
+    </label>
+    <label>Volume
+      <input type="range" id="volInput" min="0" max="1.5" step="0.01" value="1">
+    </label>
+  </div>
+  <canvas id="wave"></canvas>
+  <div class="hint">Arraste a barra verde (início) ou vermelha (fim) diretamente na onda para ajuste fino.</div>
+  <div id="status">Nenhum áudio carregado.</div>
+</div>
+
+<div class="card">
+  <div class="row" style="margin-bottom:8px;">
+    <button class="btn-sec selected" data-edit="mainA">Editar Main A</button>
+    <button class="btn-sec" data-edit="mainB">Editar Main B</button>
+    <button class="btn-sec" data-edit="fill">Editar Fill</button>
+  </div>
+  <div class="row">
+    <label>Início (s)
+      <input type="number" id="startInput" value="0" min="0" step="0.01">
+    </label>
+    <label>Compassos (4/4)
+      <input type="number" id="barsInput" value="4" min="1" max="64" step="1">
+    </label>
+    <label>Fim (s)
+      <input type="number" id="endInput" value="8" min="0.05" step="0.01">
+    </label>
+  </div>
+  <div class="row" style="margin-top:8px;">
+    <button class="btn-sec" id="btnStartMinus">-10ms Início</button>
+    <button class="btn-sec" id="btnStartPlus">+10ms Início</button>
+    <button class="btn-sec" id="btnEndMinus">-10ms Fim</button>
+    <button class="btn-sec" id="btnEndPlus">+10ms Fim</button>
+  </div>
+  <div class="row" style="margin-top:8px;">
+    <button class="btn-sec" id="btnCalcBars" style="flex:1;">Ajustar fim pelo BPM e compassos</button>
+  </div>
+</div>
+
+<div class="card">
+  <div class="row">
+    <button class="btn-main" id="btnMainA">MAIN A</button>
+    <button class="btn-main" id="btnMainB">MAIN B</button>
+    <button class="btn-fill" id="btnFill">FILL</button>
+  </div>
+  <button class="btn-stop" id="btnStop">PARAR</button>
+</div>
+
+<div class="card">
+  <div class="section-title">Teclado / Pedal Bluetooth</div>
+  <div class="row">
+    <button class="btn-sec btn-key" data-bind="mainA" id="bindMainA" style="flex:1;">Main A: 1</button>
+    <button class="btn-sec btn-key" data-bind="mainB" id="bindMainB" style="flex:1;">Main B: 2</button>
+    <button class="btn-sec btn-key" data-bind="fill" id="bindFill" style="flex:1;">Fill: 3</button>
+    <button class="btn-sec btn-key" data-bind="stop" id="bindStop" style="flex:1;">Parar: Space</button>
+  </div>
+  <div class="hint">Toque em um botão acima e pressione a tecla ou pedal Bluetooth para remapear.</div>
+</div>
+
+<div class="card">
+  <div class="section-title">Backup JSON das Marcações</div>
+  <div class="row" style="margin-bottom:8px;">
+    <button class="btn-sec" id="btnExportJson" style="flex:1;">Exportar JSON</button>
+    <button class="btn-sec" id="btnImportJson" style="flex:1;">Importar JSON</button>
+    <button class="btn-sec" id="btnApplyJson" style="flex:1;">Aplicar texto</button>
+    <input type="file" id="jsonInput" accept="application/json,.json" style="display:none">
+  </div>
+  <textarea id="jsonBox" placeholder="O JSON exportado aparece aqui; você também pode colar um backup e tocar em Aplicar texto."></textarea>
+</div>
+
+<script>
+(() => {
+  const STORAGE_KEY = "arranjador_looper_cfg_v2";
+  let audioCtx = null;
+  let gainNode = null;
+  let audioBuffer = null;
+  let currentSource = null;
+  let switchTimer = null;
+
+  let editing = "mainA";
+  let activeSection = null;
+  let lastMain = "mainA";
+  let queuedSection = null;
+  let isPlaying = false;
+  let listeningAction = null;
+  let draggingHandle = null;
+
+  const sections = {
+    mainA: { start: 0, bars: 4, end: 8 },
+    mainB: { start: 8, bars: 4, end: 16 },
+    fill:  { start: 16, bars: 1, end: 18 }
+  };
+
+  const keyMap = {
+    mainA: "Digit1",
+    mainB: "Digit2",
+    fill: "Digit3",
+    stop: "Space"
+  };
+
+  const fileInput = document.getElementById("fileInput");
+  const jsonInput = document.getElementById("jsonInput");
+  const jsonBox = document.getElementById("jsonBox");
+  const bpmInput = document.getElementById("bpmInput");
+  const volInput = document.getElementById("volInput");
+  const startInput = document.getElementById("startInput");
+  const barsInput = document.getElementById("barsInput");
+  const endInput = document.getElementById("endInput");
+  const statusEl = document.getElementById("status");
+  const canvas = document.getElementById("wave");
+  const ctx2d = canvas.getContext("2d");
+
+  function formatKeyCode(code) {
+    if (!code) return "-";
+    if (code.startsWith("Digit")) return code.slice(5);
+    if (code.startsWith("Key")) return code.slice(3);
+    return code;
+  }
+
+  function renderKeyButtons() {
+    document.getElementById("bindMainA").textContent =
+      listeningAction === "mainA" ? "Main A: aperte..." : "Main A: " + formatKeyCode(keyMap.mainA);
+    document.getElementById("bindMainB").textContent =
+      listeningAction === "mainB" ? "Main B: aperte..." : "Main B: " + formatKeyCode(keyMap.mainB);
+    document.getElementById("bindFill").textContent =
+      listeningAction === "fill" ? "Fill: aperte..." : "Fill: " + formatKeyCode(keyMap.fill);
+    document.getElementById("bindStop").textContent =
+      listeningAction === "stop" ? "Parar: aperte..." : "Parar: " + formatKeyCode(keyMap.stop);
+
+    document.querySelectorAll(".btn-key").forEach((b) => {
+      b.classList.toggle("listening", b.dataset.bind === listeningAction);
+    });
+  }
+
+  function buildConfigObject() {
+    return {
+      version: 2,
+      bpm: Math.max(40, parseFloat(bpmInput.value) || 120),
+      volume: parseFloat(volInput.value) || 1,
+      sections: {
+        mainA: { ...sections.mainA },
+        mainB: { ...sections.mainB },
+        fill:  { ...sections.fill }
+      },
+      keyMap: { ...keyMap }
+    };
+  }
+
+  function applyConfigObject(cfg) {
+    if (!cfg || typeof cfg !== "object") throw new Error("JSON inválido.");
+    if (cfg.bpm !== undefined) {
+      const bpm = Number(cfg.bpm);
+      if (Number.isFinite(bpm) && bpm >= 40 && bpm <= 260) {
+        bpmInput.value = bpm;
+      }
+    }
+    if (cfg.volume !== undefined) {
+      const vol = Number(cfg.volume);
+      if (Number.isFinite(vol) && vol >= 0 && vol <= 1.5) {
+        volInput.value = vol;
+        if (gainNode) gainNode.gain.value = vol;
+      }
+    }
+    if (cfg.sections && typeof cfg.sections === "object") {
+      ["mainA", "mainB", "fill"].forEach((k) => {
+        const src = cfg.sections[k];
+        if (!src || typeof src !== "object") return;
+        const start = Math.max(0, Number(src.start) || 0);
+        const bars = Math.max(1, parseInt(src.bars, 10) || 1);
+        const end = Math.max(start + 0.05, Number(src.end) || (start + 1));
+        sections[k] = { start, bars, end };
+      });
+    }
+    if (cfg.keyMap && typeof cfg.keyMap === "object") {
+      ["mainA", "mainB", "fill", "stop"].forEach((k) => {
+        if (typeof cfg.keyMap[k] === "string" && cfg.keyMap[k].trim()) {
+          keyMap[k] = cfg.keyMap[k].trim();
+        }
+      });
+    }
+    saveCfg();
+    syncEditorInputs();
+    renderKeyButtons();
+  }
+
+  function loadCfg() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem("arranjador_looper_cfg_v1");
+      if (!raw) return;
+      applyConfigObject(JSON.parse(raw));
+    } catch (_) {}
+  }
+
+  function saveCfg() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(buildConfigObject()));
+    } catch (_) {}
+  }
+
+  function ensureAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new AC();
+      gainNode = audioCtx.createGain();
+      gainNode.gain.value = parseFloat(volInput.value) || 1;
+      gainNode.connect(audioCtx.destination);
+    }
+    if (audioCtx.state !== "running") {
+      audioCtx.resume().catch(() => {});
+    }
+  }
+
+  function syncEditorInputs() {
+    const s = sections[editing];
+    startInput.value = Number(s.start).toFixed(2);
+    barsInput.value = s.bars;
+    endInput.value = Number(s.end).toFixed(2);
+    document.querySelectorAll("[data-edit]").forEach((b) => {
+      b.classList.toggle("selected", b.dataset.edit === editing);
+    });
+    drawWave();
+  }
+
+  function calcEndFromBars() {
+    const bpm = Math.max(40, parseFloat(bpmInput.value) || 120);
+    const bars = Math.max(1, parseInt(barsInput.value, 10) || 1);
+    const start = Math.max(0, parseFloat(startInput.value) || 0);
+    const barSec = (60 / bpm) * 4;
+    let end = start + bars * barSec;
+    if (audioBuffer && end > audioBuffer.duration) {
+      end = audioBuffer.duration;
+    }
+    sections[editing] = {
+      start,
+      bars,
+      end: Math.max(start + 0.05, end)
+    };
+    endInput.value = sections[editing].end.toFixed(2);
+    saveCfg();
+    drawWave();
+    statusEl.textContent = editing.toUpperCase() + ": " + bars + " compasso(s) (" + (sections[editing].end - start).toFixed(2) + "s)";
+  }
+
+  function nudgeMarker(which, deltaSec) {
+    const sec = sections[editing];
+    const maxDur = audioBuffer ? audioBuffer.duration : 3600;
+    if (which === "start") {
+      sec.start = Math.max(0, Math.min(sec.end - 0.05, sec.start + deltaSec));
+    } else {
+      sec.end = Math.min(maxDur, Math.max(sec.start + 0.05, sec.end + deltaSec));
+    }
+    saveCfg();
+    syncEditorInputs();
+    statusEl.textContent = editing.toUpperCase() + ": " + sec.start.toFixed(2) + "s - " + sec.end.toFixed(2) + "s";
+  }
+
+  function drawWave() {
+    const w = canvas.width = canvas.clientWidth || 320;
+    const h = canvas.height = 124;
+    ctx2d.fillStyle = "#0b0d12";
+    ctx2d.fillRect(0, 0, w, h);
+
+    if (!audioBuffer) return;
+    const data = audioBuffer.getChannelData(0);
+    const step = Math.max(1, Math.floor(data.length / w));
+    ctx2d.strokeStyle = "#60a5fa";
+    ctx2d.beginPath();
+    for (let x = 0; x < w; x++) {
+      let min = 1;
+      let max = -1;
+      const base = x * step;
+      for (let i = 0; i < step; i++) {
+        const v = data[base + i] || 0;
+        if (v < min) min = v;
+        if (v > max) max = v;
+      }
+      ctx2d.moveTo(x, (1 + min) * 0.5 * h);
+      ctx2d.lineTo(x, (1 + max) * 0.5 * h);
+    }
+    ctx2d.stroke();
+
+    const sec = sections[editing];
+    const x1 = Math.max(0, Math.min(w, (sec.start / audioBuffer.duration) * w));
+    const x2 = Math.max(x1 + 2, Math.min(w, (sec.end / audioBuffer.duration) * w));
+    ctx2d.fillStyle = "rgba(34,197,94,0.22)";
+    ctx2d.fillRect(x1, 0, x2 - x1, h);
+
+    ctx2d.fillStyle = "#22c55e";
+    ctx2d.fillRect(x1 - 1, 0, 3, h);
+    ctx2d.fillRect(Math.max(0, x1 - 7), 0, 14, 16);
+
+    ctx2d.fillStyle = "#ef4444";
+    ctx2d.fillRect(x2 - 2, 0, 3, h);
+    ctx2d.fillRect(Math.min(w - 14, x2 - 7), h - 16, 14, 16);
+  }
+
+  function pointerToTime(ev) {
+    if (!audioBuffer) return 0;
+    const rect = canvas.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (ev.clientX - rect.left) / Math.max(1, rect.width)));
+    return ratio * audioBuffer.duration;
+  }
+
+  canvas.addEventListener("pointerdown", (ev) => {
+    if (!audioBuffer) return;
+    const t = pointerToTime(ev);
+    const sec = sections[editing];
+    const distStart = Math.abs(t - sec.start);
+    const distEnd = Math.abs(t - sec.end);
+    draggingHandle = distStart <= distEnd ? "start" : "end";
+    canvas.setPointerCapture(ev.pointerId);
+    if (draggingHandle === "start") {
+      sec.start = Math.max(0, Math.min(sec.end - 0.05, t));
+    } else {
+      sec.end = Math.min(audioBuffer.duration, Math.max(sec.start + 0.05, t));
+    }
+    syncEditorInputs();
+  });
+
+  canvas.addEventListener("pointermove", (ev) => {
+    if (!draggingHandle || !audioBuffer) return;
+    const t = pointerToTime(ev);
+    const sec = sections[editing];
+    if (draggingHandle === "start") {
+      sec.start = Math.max(0, Math.min(sec.end - 0.05, t));
+    } else {
+      sec.end = Math.min(audioBuffer.duration, Math.max(sec.start + 0.05, t));
+    }
+    syncEditorInputs();
+    statusEl.textContent = editing.toUpperCase() + ": " + sec.start.toFixed(2) + "s - " + sec.end.toFixed(2) + "s";
+  });
+
+  function stopDrag() {
+    if (!draggingHandle) return;
+    draggingHandle = null;
+    saveCfg();
+  }
+  canvas.addEventListener("pointerup", stopDrag);
+  canvas.addEventListener("pointercancel", stopDrag);
+
+  function updateButtons() {
+    document.getElementById("btnMainA").className =
+      "btn-main" + (activeSection === "mainA" ? " active" : (queuedSection === "mainA" ? " queued" : ""));
+    document.getElementById("btnMainB").className =
+      "btn-main" + (activeSection === "mainB" ? " active" : (queuedSection === "mainB" ? " queued" : ""));
+    document.getElementById("btnFill").className =
+      "btn-fill" + (activeSection === "fill" ? " active" : "");
+  }
+
+  function stopPlayback() {
+    if (switchTimer) {
+      clearTimeout(switchTimer);
+      switchTimer = null;
+    }
+    if (currentSource) {
+      try { currentSource.stop(); } catch (_) {}
+      currentSource = null;
+    }
+    isPlaying = false;
+    activeSection = null;
+    queuedSection = null;
+    updateButtons();
+    statusEl.textContent = audioBuffer ? "Parado." : "Nenhum áudio carregado.";
+  }
+
+  function playSectionNow(name) {
+    ensureAudio();
+    if (!audioBuffer) {
+      statusEl.textContent = "Carregue um arquivo MP3 ou WAV primeiro.";
+      return;
+    }
+    if (switchTimer) {
+      clearTimeout(switchTimer);
+      switchTimer = null;
+    }
+    if (currentSource) {
+      try { currentSource.stop(); } catch (_) {}
+      currentSource = null;
+    }
+
+    const sec = sections[name];
+    const s = Math.max(0, Math.min(sec.start, audioBuffer.duration - 0.05));
+    const e = Math.max(s + 0.05, Math.min(sec.end, audioBuffer.duration));
+    const dur = e - s;
+
+    const src = audioCtx.createBufferSource();
+    src.buffer = audioBuffer;
+    src.connect(gainNode);
+    src.start(0, s, dur);
+
+    currentSource = src;
+    activeSection = name;
+    queuedSection = null;
+    isPlaying = true;
+    if (name === "mainA" || name === "mainB") lastMain = name;
+    updateButtons();
+    statusEl.textContent = "Tocando " + name.toUpperCase() + " (" + s.toFixed(2) + "s - " + e.toFixed(2) + "s)";
+
+    switchTimer = setTimeout(() => {
+      if (!isPlaying) return;
+      if (queuedSection) {
+        const next = queuedSection;
+        queuedSection = null;
+        playSectionNow(next);
+      } else if (name === "fill") {
+        playSectionNow(lastMain);
+      } else {
+        playSectionNow(name);
+      }
+    }, dur * 1000);
+  }
+
+  function triggerSection(name) {
+    ensureAudio();
+    if (!audioBuffer) {
+      statusEl.textContent = "Carregue um arquivo MP3 ou WAV primeiro.";
+      return;
+    }
+    editing = name;
+    syncEditorInputs();
+
+    if (!isPlaying || name === "fill") {
+      playSectionNow(name);
+    } else {
+      queuedSection = name;
+      updateButtons();
+      statusEl.textContent = name.toUpperCase() + " na fila para o próximo ciclo.";
+    }
+  }
+
+  document.getElementById("btnLoad").addEventListener("click", () => {
+    ensureAudio();
+    fileInput.click();
+  });
+
+  fileInput.addEventListener("change", async () => {
+    const file = fileInput.files && fileInput.files[0];
+    if (!file) return;
+    ensureAudio();
+    statusEl.textContent = "Decodificando " + file.name + "...";
+    try {
+      const arr = await file.arrayBuffer();
+      audioBuffer = await audioCtx.decodeAudioData(arr);
+      if (sections.mainA.end > audioBuffer.duration) {
+        sections.mainA.start = 0;
+        sections.mainA.end = Math.min(audioBuffer.duration, 8);
+      }
+      syncEditorInputs();
+      statusEl.textContent = "Pronto: " + file.name + " (" + audioBuffer.duration.toFixed(2) + "s)";
+    } catch (err) {
+      statusEl.textContent = "Falha ao abrir áudio: " + err.message;
+    }
+  });
+
+  document.querySelectorAll("[data-edit]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      editing = btn.dataset.edit;
+      syncEditorInputs();
+    });
+  });
+
+  startInput.addEventListener("change", () => {
+    sections[editing].start = Math.max(0, parseFloat(startInput.value) || 0);
+    saveCfg();
+    drawWave();
+  });
+  endInput.addEventListener("change", () => {
+    const s = sections[editing].start;
+    sections[editing].end = Math.max(s + 0.05, parseFloat(endInput.value) || (s + 1));
+    saveCfg();
+    drawWave();
+  });
+  barsInput.addEventListener("change", calcEndFromBars);
+  barsInput.addEventListener("input", calcEndFromBars);
+  document.getElementById("btnCalcBars").addEventListener("click", calcEndFromBars);
+  document.getElementById("btnStartMinus").addEventListener("click", () => nudgeMarker("start", -0.01));
+  document.getElementById("btnStartPlus").addEventListener("click", () => nudgeMarker("start", 0.01));
+  document.getElementById("btnEndMinus").addEventListener("click", () => nudgeMarker("end", -0.01));
+  document.getElementById("btnEndPlus").addEventListener("click", () => nudgeMarker("end", 0.01));
+
+  bpmInput.addEventListener("change", saveCfg);
+  volInput.addEventListener("input", () => {
+    if (gainNode) gainNode.gain.value = parseFloat(volInput.value) || 0;
+    saveCfg();
+  });
+
+  document.getElementById("btnMainA").addEventListener("click", () => triggerSection("mainA"));
+  document.getElementById("btnMainB").addEventListener("click", () => triggerSection("mainB"));
+  document.getElementById("btnFill").addEventListener("click", () => triggerSection("fill"));
+  document.getElementById("btnStop").addEventListener("click", stopPlayback);
+
+  document.querySelectorAll(".btn-key").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      listeningAction = listeningAction === btn.dataset.bind ? null : btn.dataset.bind;
+      renderKeyButtons();
+    });
+  });
+
+  window.addEventListener("keydown", (ev) => {
+    const code = ev.code || ev.key;
+    if (listeningAction) {
+      ev.preventDefault();
+      keyMap[listeningAction] = code;
+      const mapped = listeningAction;
+      listeningAction = null;
+      saveCfg();
+      renderKeyButtons();
+      statusEl.textContent = "Atalho de " + mapped.toUpperCase() + " definido para " + formatKeyCode(code);
+      return;
+    }
+
+    const tag = (ev.target && ev.target.tagName) ? ev.target.tagName.toLowerCase() : "";
+    if (tag === "input" || tag === "textarea") return;
+
+    if (code === keyMap.mainA) {
+      ev.preventDefault();
+      triggerSection("mainA");
+    } else if (code === keyMap.mainB) {
+      ev.preventDefault();
+      triggerSection("mainB");
+    } else if (code === keyMap.fill) {
+      ev.preventDefault();
+      triggerSection("fill");
+    } else if (code === keyMap.stop) {
+      ev.preventDefault();
+      stopPlayback();
+    }
+  });
+
+  document.getElementById("btnExportJson").addEventListener("click", () => {
+    const text = JSON.stringify(buildConfigObject(), null, 2);
+    jsonBox.value = text;
+    try {
+      const blob = new Blob([text], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "arranjador-looper-backup.json";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (_) {}
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
+    statusEl.textContent = "Backup JSON gerado na caixa abaixo (e copiado se suportado).";
+  });
+
+  document.getElementById("btnImportJson").addEventListener("click", () => {
+    jsonInput.click();
+  });
+
+  jsonInput.addEventListener("change", async () => {
+    const file = jsonInput.files && jsonInput.files[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      jsonBox.value = text;
+      applyConfigObject(JSON.parse(text));
+      statusEl.textContent = "Backup importado de " + file.name;
+    } catch (err) {
+      statusEl.textContent = "Erro ao importar JSON: " + err.message;
+    }
+  });
+
+  document.getElementById("btnApplyJson").addEventListener("click", () => {
+    try {
+      applyConfigObject(JSON.parse(jsonBox.value));
+      statusEl.textContent = "Backup JSON aplicado com sucesso.";
+    } catch (err) {
+      statusEl.textContent = "JSON inválido: " + err.message;
+    }
+  });
+
+  loadCfg();
+  syncEditorInputs();
+  renderKeyButtons();
+})();
+</script>
+</body>
+</html>
