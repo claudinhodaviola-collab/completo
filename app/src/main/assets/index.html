@@ -74,7 +74,7 @@
   .btn-key.listening { background: #d97706; }
   canvas {
     width: 100%;
-    height: 132px;
+    height: 154px;
     background: #0b0d12;
     border-radius: 8px;
     display: block;
@@ -85,12 +85,13 @@
     display: flex;
     gap: 6px;
     align-items: center;
+    flex-wrap: wrap;
     margin-top: 8px;
   }
   .zoom-label {
     font-size: 12px;
     color: #cbd5e1;
-    min-width: 42px;
+    min-width: 48px;
     text-align: center;
     font-weight: 700;
   }
@@ -175,9 +176,10 @@
     <button class="btn-sec" id="btnZoomIn">Zoom +</button>
     <button class="btn-sec" id="btnZoomReset">1x</button>
     <button class="btn-sec" id="btnZoomFit" style="flex:1;">Focar trecho</button>
+    <button class="btn-sec selected" id="btnFollow">Seguir cursor</button>
   </div>
   <input type="range" id="waveScroll" min="0" max="0" step="0.001" value="0" disabled>
-  <div class="hint">Arraste a barra verde (início) ou vermelha (fim), ou use pinça com 2 dedos para dar zoom.</div>
+  <div class="hint">Arraste a barra verde (início) ou vermelha (fim), ou use pinça com 2 dedos para dar zoom (até 64x).</div>
   <div id="status">Nenhum áudio carregado.</div>
 </div>
 
@@ -256,12 +258,14 @@
   const STORAGE_KEY = "arranjador_looper_cfg_v3";
   const IDB_NAME = "arranjador_looper_audio_db";
   const IDB_STORE = "tracks";
+  const MAX_ZOOM = 64;
 
   let audioCtx = null;
   let gainNode = null;
   let audioBuffer = null;
   let currentSource = null;
   let switchTimer = null;
+  let rafId = null;
   let currentRawAudio = null;
   let currentAudioFileName = "";
 
@@ -272,6 +276,14 @@
   let isPlaying = false;
   let listeningAction = null;
   let draggingHandle = null;
+
+  // Estado rigoroso do loop ativo
+  let playStartSec = 0;
+  let playEndSec = 0;
+  let playDurSec = 0;
+  let playCtxStartTime = 0;
+  let playheadSec = 0;
+  let followPlayhead = true;
 
   let zoomLevel = 1;
   let viewStart = 0;
@@ -311,6 +323,16 @@
   const waveScroll = document.getElementById("waveScroll");
   const songNameInput = document.getElementById("songNameInput");
   const songListEl = document.getElementById("songList");
+  const btnFollow = document.getElementById("btnFollow");
+
+  function clampSectionBounds(sec) {
+    const maxDur = audioBuffer ? audioBuffer.duration : 3600;
+    const s = Math.max(0, Math.min(Number(sec.start) || 0, Math.max(0, maxDur - 0.05)));
+    const e = Math.max(s + 0.05, Math.min(Number(sec.end) || (s + 0.05), maxDur));
+    sec.start = s;
+    sec.end = e;
+    return { s, e, dur: e - s };
+  }
 
   function openAudioDb() {
     return new Promise((resolve, reject) => {
@@ -477,6 +499,7 @@
         audioBuffer = await audioCtx.decodeAudioData(rec.data.slice(0));
         zoomLevel = 1;
         viewStart = 0;
+        playheadSec = sections[editing].start;
         syncZoomUI();
         syncEditorInputs();
         saveCfg();
@@ -496,7 +519,7 @@
   function getViewWindow() {
     if (!audioBuffer) return { start: 0, dur: 1 };
     const total = audioBuffer.duration;
-    const dur = Math.max(0.2, total / zoomLevel);
+    const dur = Math.max(0.05, total / zoomLevel);
     const maxStart = Math.max(0, total - dur);
     viewStart = Math.max(0, Math.min(viewStart, maxStart));
     return { start: viewStart, dur };
@@ -520,7 +543,7 @@
   }
 
   function setZoom(nextZoom, anchorTime) {
-    const clamped = Math.max(1, Math.min(16, nextZoom));
+    const clamped = Math.max(1, Math.min(MAX_ZOOM, nextZoom));
     if (!audioBuffer) {
       zoomLevel = clamped;
       viewStart = 0;
@@ -531,10 +554,10 @@
     const sec = sections[editing];
     const center = Number.isFinite(anchorTime)
       ? anchorTime
-      : (zoomLevel === 1 ? (sec.start + sec.end) * 0.5 : oldWin.start + oldWin.dur * 0.5);
+      : (isPlaying ? playheadSec : (zoomLevel === 1 ? (sec.start + sec.end) * 0.5 : oldWin.start + oldWin.dur * 0.5));
     const rel = Math.max(0, Math.min(1, (center - oldWin.start) / Math.max(0.001, oldWin.dur)));
     zoomLevel = clamped;
-    const newDur = Math.max(0.2, audioBuffer.duration / zoomLevel);
+    const newDur = Math.max(0.05, audioBuffer.duration / zoomLevel);
     viewStart = center - rel * newDur;
     getViewWindow();
     syncZoomUI();
@@ -544,11 +567,11 @@
   function focusSelectedSection() {
     if (!audioBuffer) return;
     const sec = sections[editing];
-    const segDur = Math.max(0.25, sec.end - sec.start);
-    const targetDur = Math.min(audioBuffer.duration, segDur * 1.6);
-    zoomLevel = Math.max(1, Math.min(16, audioBuffer.duration / targetDur));
+    const segDur = Math.max(0.1, sec.end - sec.start);
+    const targetDur = Math.min(audioBuffer.duration, segDur * 1.45);
+    zoomLevel = Math.max(1, Math.min(MAX_ZOOM, audioBuffer.duration / targetDur));
     const center = (sec.start + sec.end) * 0.5;
-    const actualDur = Math.max(0.2, audioBuffer.duration / zoomLevel);
+    const actualDur = Math.max(0.05, audioBuffer.duration / zoomLevel);
     viewStart = center - actualDur * 0.5;
     getViewWindow();
     syncZoomUI();
@@ -699,6 +722,23 @@
     drawWave();
   }
 
+  function reconcileActiveLoopBounds() {
+    if (!isPlaying || !activeSection || !audioBuffer) return;
+    const { s, e, dur } = clampSectionBounds(sections[activeSection]);
+    const inside = playheadSec >= s && playheadSec < e;
+    if (Math.abs(s - playStartSec) > 0.0005 || Math.abs(e - playEndSec) > 0.0005) {
+      if (inside) {
+        playSectionNow(activeSection, playheadSec);
+      } else {
+        playSectionNow(activeSection, s);
+      }
+    } else {
+      playStartSec = s;
+      playEndSec = e;
+      playDurSec = dur;
+    }
+  }
+
   function calcEndFromBars() {
     const bpm = Math.max(40, parseFloat(bpmInput.value) || 120);
     const bars = Math.max(1, parseInt(barsInput.value, 10) || 1);
@@ -716,6 +756,7 @@
     endInput.value = sections[editing].end.toFixed(2);
     syncActiveSongMeta();
     saveCfg();
+    reconcileActiveLoopBounds();
     drawWave();
     statusEl.textContent = editing.toUpperCase() + ": " + bars + " compasso(s) (" + (sections[editing].end - start).toFixed(2) + "s)";
   }
@@ -730,26 +771,129 @@
     }
     syncActiveSongMeta();
     saveCfg();
+    reconcileActiveLoopBounds();
     syncEditorInputs();
     statusEl.textContent = editing.toUpperCase() + ": " + sec.start.toFixed(2) + "s - " + sec.end.toFixed(2) + "s";
   }
 
+  function drawGridMeasures(w, h, winStart, winDur) {
+    const bpm = Math.max(40, parseFloat(bpmInput.value) || 120);
+    const beatsPerBar = 4;
+    const secPerBeat = 60 / bpm;
+    const secPerBar = secPerBeat * beatsPerBar;
+    const rulerH = 22;
+
+    // Faixa superior da régua de compassos
+    ctx2d.fillStyle = "rgba(15, 23, 42, 0.92)";
+    ctx2d.fillRect(0, 0, w, rulerH);
+
+    const firstBar = Math.max(0, Math.floor(winStart / secPerBar));
+    const lastBar = Math.ceil((winStart + winDur) / secPerBar);
+    const pxPerBar = (secPerBar / Math.max(0.001, winDur)) * w;
+    const pxPerBeat = pxPerBar / beatsPerBar;
+    const pxPerSub = pxPerBeat / 2; // colcheias
+
+    ctx2d.font = "10px monospace";
+    ctx2d.textBaseline = "middle";
+
+    for (let m = firstBar; m <= lastBar; m++) {
+      const barSec = m * secPerBar;
+      const mx = ((barSec - winStart) / winDur) * w;
+
+      if (mx >= -2 && mx <= w + 2) {
+        ctx2d.strokeStyle = "rgba(148, 163, 184, 0.65)";
+        ctx2d.lineWidth = 1.25;
+        ctx2d.beginPath();
+        ctx2d.moveTo(mx, 0);
+        ctx2d.lineTo(mx, h);
+        ctx2d.stroke();
+
+        if (pxPerBar > 20) {
+          ctx2d.fillStyle = "#e2e8f0";
+          ctx2d.fillText("M" + (m + 1), mx + 3, rulerH * 0.5);
+        }
+      }
+
+      // Tracinhos de batidas (beats 2, 3, 4)
+      if (pxPerBeat >= 7) {
+        for (let b = 1; b < beatsPerBar; b++) {
+          const bSec = barSec + b * secPerBeat;
+          const bx = ((bSec - winStart) / winDur) * w;
+          if (bx < -2 || bx > w + 2) continue;
+
+          ctx2d.strokeStyle = "rgba(148, 163, 184, 0.34)";
+          ctx2d.lineWidth = 1;
+          ctx2d.beginPath();
+          ctx2d.moveTo(bx, rulerH * 0.45);
+          ctx2d.lineTo(bx, rulerH);
+          ctx2d.stroke();
+
+          // Tracinho pontilhado leve no corpo da onda
+          ctx2d.strokeStyle = "rgba(148, 163, 184, 0.12)";
+          ctx2d.beginPath();
+          ctx2d.moveTo(bx, rulerH);
+          ctx2d.lineTo(bx, h);
+          ctx2d.stroke();
+
+          // Subdivisão (colcheia) quando há zoom suficiente
+          if (pxPerSub >= 10) {
+            const subX = (((b - 0.5) * secPerBeat + barSec - winStart) / winDur) * w;
+            if (subX >= 0 && subX <= w) {
+              ctx2d.strokeStyle = "rgba(148, 163, 184, 0.22)";
+              ctx2d.beginPath();
+              ctx2d.moveTo(subX, rulerH * 0.72);
+              ctx2d.lineTo(subX, rulerH);
+              ctx2d.stroke();
+            }
+          }
+        }
+      }
+    }
+  }
+
   function drawWave() {
     const w = canvas.width = canvas.clientWidth || 320;
-    const h = canvas.height = 132;
+    const h = canvas.height = canvas.clientHeight || 154;
+    const rulerH = 22;
+    const waveTop = rulerH;
+    const waveH = h - rulerH;
+
     ctx2d.fillStyle = "#0b0d12";
     ctx2d.fillRect(0, 0, w, h);
 
     if (!audioBuffer) return;
     const { start: winStart, dur: winDur } = getViewWindow();
+    const sec = sections[editing];
+    const { s: loopS, e: loopE } = clampSectionBounds({ ...sec });
+
+    // 1. Grid de compassos e tracinhos guia
+    drawGridMeasures(w, h, winStart, winDur);
+
+    // 2. Destaque da área marcada (e leve escurecimento fora dela)
+    const x1 = ((loopS - winStart) / winDur) * w;
+    const x2 = ((loopE - winStart) / winDur) * w;
+    const fillX1 = Math.max(0, Math.min(w, x1));
+    const fillX2 = Math.max(fillX1, Math.min(w, x2));
+
+    ctx2d.fillStyle = "rgba(2, 6, 23, 0.45)";
+    if (fillX1 > 0) ctx2d.fillRect(0, waveTop, fillX1, waveH);
+    if (fillX2 < w) ctx2d.fillRect(fillX2, waveTop, w - fillX2, waveH);
+
+    if (fillX2 > fillX1) {
+      ctx2d.fillStyle = "rgba(34, 197, 94, 0.20)";
+      ctx2d.fillRect(fillX1, waveTop, fillX2 - fillX1, waveH);
+    }
+
+    // 3. Waveform no trecho visível
     const data = audioBuffer.getChannelData(0);
     const sr = audioBuffer.sampleRate;
     const startSample = Math.max(0, Math.floor(winStart * sr));
-    const endSample = Math.min(data.length, Math.floor((winStart + winDur) * sr));
+    const endSample = Math.min(data.length, Math.ceil((winStart + winDur) * sr));
     const visibleSamples = Math.max(1, endSample - startSample);
     const step = Math.max(1, Math.floor(visibleSamples / w));
 
     ctx2d.strokeStyle = "#60a5fa";
+    ctx2d.lineWidth = 1;
     ctx2d.beginPath();
     for (let x = 0; x < w; x++) {
       let min = 1;
@@ -766,37 +910,51 @@
         min = v;
         max = v;
       }
-      ctx2d.moveTo(x, (1 + min) * 0.5 * h);
-      ctx2d.lineTo(x, (1 + max) * 0.5 * h);
+      ctx2d.moveTo(x, waveTop + (1 + min) * 0.5 * waveH);
+      ctx2d.lineTo(x, waveTop + (1 + max) * 0.5 * waveH);
     }
     ctx2d.stroke();
 
-    const sec = sections[editing];
-    const x1 = ((sec.start - winStart) / winDur) * w;
-    const x2 = ((sec.end - winStart) / winDur) * w;
-    const fillX1 = Math.max(0, Math.min(w, x1));
-    const fillX2 = Math.max(fillX1, Math.min(w, x2));
-    if (fillX2 > fillX1) {
-      ctx2d.fillStyle = "rgba(34,197,94,0.22)";
-      ctx2d.fillRect(fillX1, 0, fillX2 - fillX1, h);
-    }
-
-    if (x1 >= -10 && x1 <= w + 10) {
+    // 4. Alças de início (verde) e fim (vermelho)
+    if (x1 >= -12 && x1 <= w + 12) {
       ctx2d.fillStyle = "#22c55e";
-      ctx2d.fillRect(x1 - 1, 0, 3, h);
-      ctx2d.fillRect(Math.max(0, Math.min(w - 14, x1 - 7)), 0, 14, 16);
+      ctx2d.fillRect(x1 - 1.5, waveTop, 3, waveH);
+      ctx2d.fillRect(Math.max(0, Math.min(w - 14, x1 - 7)), waveTop, 14, 15);
     }
-    if (x2 >= -10 && x2 <= w + 10) {
+    if (x2 >= -12 && x2 <= w + 12) {
       ctx2d.fillStyle = "#ef4444";
-      ctx2d.fillRect(x2 - 2, 0, 3, h);
-      ctx2d.fillRect(Math.max(0, Math.min(w - 14, x2 - 7)), h - 16, 14, 16);
+      ctx2d.fillRect(x2 - 1.5, waveTop, 3, waveH);
+      ctx2d.fillRect(Math.max(0, Math.min(w - 14, x2 - 7)), h - 15, 14, 15);
     }
 
-    ctx2d.fillStyle = "rgba(203,213,225,0.85)";
-    ctx2d.font = "11px monospace";
+    // 5. Cursor / Playhead indicando por onde o loop está tocando
+    const clampedPlayhead = isPlaying
+      ? Math.max(playStartSec, Math.min(playEndSec, playheadSec))
+      : Math.max(loopS, Math.min(loopE, playheadSec));
+    const px = ((clampedPlayhead - winStart) / winDur) * w;
+    if (px >= -8 && px <= w + 8) {
+      ctx2d.strokeStyle = isPlaying ? "#facc15" : "#fb7185";
+      ctx2d.lineWidth = 2;
+      ctx2d.beginPath();
+      ctx2d.moveTo(px, 0);
+      ctx2d.lineTo(px, h);
+      ctx2d.stroke();
+
+      ctx2d.fillStyle = isPlaying ? "#facc15" : "#fb7185";
+      ctx2d.beginPath();
+      ctx2d.moveTo(px - 6, 0);
+      ctx2d.lineTo(px + 6, 0);
+      ctx2d.lineTo(px, 9);
+      ctx2d.closePath();
+      ctx2d.fill();
+    }
+
+    // 6. Legenda de tempo
+    ctx2d.fillStyle = "rgba(226, 232, 240, 0.85)";
+    ctx2d.font = "10px monospace";
     ctx2d.fillText(winStart.toFixed(2) + "s", 6, h - 6);
     const endTxt = (winStart + winDur).toFixed(2) + "s";
-    ctx2d.fillText(endTxt, Math.max(6, w - ctx2d.measureText(endTxt).width - 6), 14);
+    ctx2d.fillText(endTxt, Math.max(6, w - ctx2d.measureText(endTxt).width - 6), h - 6);
   }
 
   function pointerToTime(clientX) {
@@ -871,6 +1029,7 @@
       draggingHandle = null;
       syncActiveSongMeta();
       saveCfg();
+      reconcileActiveLoopBounds();
     }
   }
   canvas.addEventListener("pointerup", stopDrag);
@@ -881,10 +1040,14 @@
     drawWave();
   });
 
-  document.getElementById("btnZoomIn").addEventListener("click", () => setZoom(zoomLevel * 1.5));
-  document.getElementById("btnZoomOut").addEventListener("click", () => setZoom(zoomLevel / 1.5));
+  document.getElementById("btnZoomIn").addEventListener("click", () => setZoom(zoomLevel * 1.6));
+  document.getElementById("btnZoomOut").addEventListener("click", () => setZoom(zoomLevel / 1.6));
   document.getElementById("btnZoomReset").addEventListener("click", () => setZoom(1));
   document.getElementById("btnZoomFit").addEventListener("click", focusSelectedSection);
+  btnFollow.addEventListener("click", () => {
+    followPlayhead = !followPlayhead;
+    btnFollow.classList.toggle("selected", followPlayhead);
+  });
 
   function updateButtons() {
     document.getElementById("btnMainA").className =
@@ -895,11 +1058,55 @@
       "btn-fill" + (activeSection === "fill" ? " active" : "");
   }
 
+  function stopPlayheadLoop() {
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+  }
+
+  function startPlayheadLoop() {
+    stopPlayheadLoop();
+    const tick = () => {
+      if (!isPlaying || !audioCtx || playDurSec <= 0) {
+        drawWave();
+        return;
+      }
+
+      const elapsed = Math.max(0, audioCtx.currentTime - playCtxStartTime);
+      const offset = elapsed % playDurSec;
+      const pos = playStartSec + offset;
+      playheadSec = Math.max(playStartSec, Math.min(playEndSec, pos));
+
+      if (followPlayhead && zoomLevel > 1.01 && audioBuffer) {
+        const { start, dur } = getViewWindow();
+        const margin = dur * 0.12;
+        if (playheadSec > start + dur - margin || playheadSec < start) {
+          viewStart = Math.max(
+            playStartSec,
+            Math.min(playheadSec - margin, Math.max(0, audioBuffer.duration - dur))
+          );
+          // Se o trecho for menor que a janela, centraliza na área marcada
+          if (playDurSec < dur) {
+            viewStart = (playStartSec + playEndSec) * 0.5 - dur * 0.5;
+          }
+          getViewWindow();
+          syncZoomUI();
+        }
+      }
+
+      drawWave();
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+  }
+
   function stopPlayback() {
     if (switchTimer) {
       clearTimeout(switchTimer);
       switchTimer = null;
     }
+    stopPlayheadLoop();
     if (currentSource) {
       try { currentSource.stop(); } catch (_) {}
       currentSource = null;
@@ -907,11 +1114,13 @@
     isPlaying = false;
     activeSection = null;
     queuedSection = null;
+    playheadSec = sections[editing].start;
     updateButtons();
+    drawWave();
     statusEl.textContent = audioBuffer ? "Parado." : "Nenhum áudio carregado.";
   }
 
-  function playSectionNow(name) {
+  function playSectionNow(name, offsetInSectionSec = 0) {
     ensureAudio();
     if (!audioBuffer) {
       statusEl.textContent = "Carregue um arquivo MP3 ou WAV primeiro.";
@@ -926,22 +1135,30 @@
       currentSource = null;
     }
 
-    const sec = sections[name];
-    const s = Math.max(0, Math.min(sec.start, audioBuffer.duration - 0.05));
-    const e = Math.max(s + 0.05, Math.min(sec.end, audioBuffer.duration));
-    const dur = e - s;
+    const { s, e, dur } = clampSectionBounds(sections[name]);
+    const safeOffset = Math.max(0, Math.min(dur - 0.005, offsetInSectionSec));
+    const startAt = s + safeOffset;
+    const remaining = Math.max(0.01, e - startAt);
 
+    // Garante execução estrita dentro de [s, e]
     const src = audioCtx.createBufferSource();
     src.buffer = audioBuffer;
     src.connect(gainNode);
-    src.start(0, s, dur);
+    src.start(0, startAt, remaining);
 
     currentSource = src;
     activeSection = name;
     queuedSection = null;
     isPlaying = true;
+    playStartSec = s;
+    playEndSec = e;
+    playDurSec = dur;
+    playCtxStartTime = audioCtx.currentTime - safeOffset;
+    playheadSec = startAt;
+
     if (name === "mainA" || name === "mainB") lastMain = name;
     updateButtons();
+    startPlayheadLoop();
     statusEl.textContent = "Tocando " + name.toUpperCase() + " (" + s.toFixed(2) + "s - " + e.toFixed(2) + "s)";
 
     switchTimer = setTimeout(() => {
@@ -949,13 +1166,13 @@
       if (queuedSection) {
         const next = queuedSection;
         queuedSection = null;
-        playSectionNow(next);
+        playSectionNow(next, 0);
       } else if (name === "fill") {
-        playSectionNow(lastMain);
+        playSectionNow(lastMain, 0);
       } else {
-        playSectionNow(name);
+        playSectionNow(name, 0);
       }
-    }, dur * 1000);
+    }, remaining * 1000);
   }
 
   function triggerSection(name) {
@@ -968,7 +1185,7 @@
     syncEditorInputs();
 
     if (!isPlaying || name === "fill") {
-      playSectionNow(name);
+      playSectionNow(name, 0);
     } else {
       queuedSection = name;
       updateButtons();
@@ -1000,6 +1217,7 @@
         sections.mainA.start = 0;
         sections.mainA.end = Math.min(audioBuffer.duration, 8);
       }
+      playheadSec = sections[editing].start;
       if (activeSongId) {
         await saveAudioBytes(activeSongId, currentRawAudio, currentAudioFileName);
       }
@@ -1014,6 +1232,7 @@
   document.querySelectorAll("[data-edit]").forEach((btn) => {
     btn.addEventListener("click", () => {
       editing = btn.dataset.edit;
+      if (!isPlaying) playheadSec = sections[editing].start;
       syncEditorInputs();
     });
   });
@@ -1022,6 +1241,7 @@
     sections[editing].start = Math.max(0, parseFloat(startInput.value) || 0);
     syncActiveSongMeta();
     saveCfg();
+    reconcileActiveLoopBounds();
     drawWave();
   });
   endInput.addEventListener("change", () => {
@@ -1029,6 +1249,7 @@
     sections[editing].end = Math.max(s + 0.05, parseFloat(endInput.value) || (s + 1));
     syncActiveSongMeta();
     saveCfg();
+    reconcileActiveLoopBounds();
     drawWave();
   });
   barsInput.addEventListener("change", calcEndFromBars);
@@ -1042,6 +1263,7 @@
   bpmInput.addEventListener("change", () => {
     syncActiveSongMeta();
     saveCfg();
+    drawWave();
   });
   volInput.addEventListener("input", () => {
     if (gainNode) gainNode.gain.value = parseFloat(volInput.value) || 0;
@@ -1115,42 +1337,3 @@
     } catch (_) {}
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).catch(() => {});
-    }
-    statusEl.textContent = "Backup JSON gerado na caixa abaixo (e copiado se suportado).";
-  });
-
-  document.getElementById("btnImportJson").addEventListener("click", () => {
-    jsonInput.click();
-  });
-
-  jsonInput.addEventListener("change", async () => {
-    const file = jsonInput.files && jsonInput.files[0];
-    if (!file) return;
-    try {
-      const text = await file.text();
-      jsonBox.value = text;
-      applyConfigObject(JSON.parse(text));
-      statusEl.textContent = "Backup importado de " + file.name;
-    } catch (err) {
-      statusEl.textContent = "Erro ao importar JSON: " + err.message;
-    }
-  });
-
-  document.getElementById("btnApplyJson").addEventListener("click", () => {
-    try {
-      applyConfigObject(JSON.parse(jsonBox.value));
-      statusEl.textContent = "Backup JSON aplicado com sucesso.";
-    } catch (err) {
-      statusEl.textContent = "JSON inválido: " + err.message;
-    }
-  });
-
-  loadCfg();
-  syncZoomUI();
-  syncEditorInputs();
-  renderKeyButtons();
-  renderSongList();
-})();
-</script>
-</body>
-</html>
