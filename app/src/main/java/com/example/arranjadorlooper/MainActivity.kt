@@ -48,6 +48,7 @@ class MainActivity : Activity() {
             wv.settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
+                databaseEnabled = true
                 allowFileAccess = true
                 allowContentAccess = true
                 @Suppress("DEPRECATION")
