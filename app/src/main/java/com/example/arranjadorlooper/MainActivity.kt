@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.webkit.ConsoleMessage
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -25,18 +26,19 @@ class MainActivity : Activity() {
 
     private var webView: WebView? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
-    private lateinit var audioManager: AudioManager
+    private var audioManager: AudioManager? = null
     private var audioFocusRequest: AudioFocusRequest? = null
     private val reqPickFile = 1001
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        volumeControlStream = AudioManager.STREAM_MUSIC
-        audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
-        requestMediaAudioFocus()
 
         try {
+            volumeControlStream = AudioManager.STREAM_MUSIC
+            audioManager = getSystemService(AUDIO_SERVICE) as? AudioManager
+            requestMediaAudioFocusSafe()
+
             val wv = WebView(this)
             webView = wv
 
@@ -54,7 +56,6 @@ class MainActivity : Activity() {
                 allowUniversalAccessFromFileURLs = true
                 mediaPlaybackRequiresUserGesture = false
                 mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                cacheMode = WebSettings.LOAD_NO_CACHE
             }
 
             wv.webViewClient = object : WebViewClient() {
@@ -62,6 +63,14 @@ class MainActivity : Activity() {
                     view: WebView?,
                     request: WebResourceRequest?
                 ): Boolean = false
+
+                override fun onRenderProcessGone(
+                    view: WebView?,
+                    detail: RenderProcessGoneDetail?
+                ): Boolean {
+                    showCrashScreen(RuntimeException("WebView render process encerrou"))
+                    return true
+                }
             }
 
             wv.webChromeClient = object : WebChromeClient() {
@@ -135,25 +144,29 @@ class MainActivity : Activity() {
         cb.onReceiveValue(if (uri != null) arrayOf(uri) else null)
     }
 
-    private fun requestMediaAudioFocus() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val attrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                .build()
-            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                .setAudioAttributes(attrs)
-                .setAcceptsDelayedFocusGain(true)
-                .build()
-            audioFocusRequest = req
-            audioManager.requestAudioFocus(req)
-        } else {
-            @Suppress("DEPRECATION")
-            audioManager.requestAudioFocus(
-                null,
-                AudioManager.STREAM_MUSIC,
-                AudioManager.AUDIOFOCUS_GAIN
-            )
+    private fun requestMediaAudioFocusSafe() {
+        try {
+            val am = audioManager ?: return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val attrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(attrs)
+                    .setAcceptsDelayedFocusGain(true)
+                    .build()
+                audioFocusRequest = req
+                am.requestAudioFocus(req)
+            } else {
+                @Suppress("DEPRECATION")
+                am.requestAudioFocus(
+                    null,
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.AUDIOFOCUS_GAIN
+                )
+            }
+        } catch (_: Throwable) {
         }
     }
 
@@ -185,8 +198,7 @@ class MainActivity : Activity() {
         super.onResume()
         webView?.onResume()
         webView?.resumeTimers()
-        webView?.requestFocus()
-        requestMediaAudioFocus()
+        requestMediaAudioFocusSafe()
     }
 
     override fun onPause() {
@@ -195,8 +207,11 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioFocusRequest?.let { audioManager?.abandonAudioFocusRequest(it) }
+            }
+        } catch (_: Throwable) {
         }
         webView?.destroy()
         webView = null
