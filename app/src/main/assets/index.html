@@ -165,7 +165,10 @@
   <button class="btn-load" id="btnLoad" type="button">Carregar MP3 / WAV</button>
   <input type="file" id="fileInput" accept="audio/*,.mp3,.wav" style="display:none">
   <div class="row">
-    <label>BPM
+    <label>BPM Base (áudio)
+      <input type="number" id="baseBpmInput" value="120" min="40" max="260" step="0.5">
+    </label>
+    <label>BPM Alvo
       <input type="number" id="bpmInput" value="120" min="40" max="260" step="0.5">
     </label>
     <label>Volume
@@ -315,6 +318,7 @@
   const fileInput = document.getElementById("fileInput");
   const jsonInput = document.getElementById("jsonInput");
   const jsonBox = document.getElementById("jsonBox");
+  const baseBpmInput = document.getElementById("baseBpmInput");
   const bpmInput = document.getElementById("bpmInput");
   const volInput = document.getElementById("volInput");
   const startInput = document.getElementById("startInput");
@@ -478,9 +482,11 @@
     const bpm = Math.max(40, parseFloat(bpmInput.value) || 120);
     let song = songs.find((s) => s.id === activeSongId && s.name.toLowerCase() === rawName.toLowerCase());
     if (!song) {
+      const baseBpm = Math.max(40, parseFloat(baseBpmInput.value) || bpm);
       song = {
         id: "song_" + Date.now() + "_" + Math.floor(Math.random() * 1000),
         name: rawName,
+        baseBpm,
         bpm,
         fileName: currentAudioFileName || "",
         sections: cloneSections(sections)
@@ -488,6 +494,7 @@
       songs.push(song);
     } else {
       song.name = rawName;
+      song.baseBpm = Math.max(40, parseFloat(baseBpmInput.value) || bpm);
       song.bpm = bpm;
       if (currentAudioFileName) song.fileName = currentAudioFileName;
       song.sections = cloneSections(sections);
@@ -508,6 +515,7 @@
     stopPlayback();
     activeSongId = song.id;
     songNameInput.value = song.name;
+    baseBpmInput.value = song.baseBpm || song.bpm || 120;
     bpmInput.value = song.bpm;
     const copied = cloneSections(song.sections);
     sections.mainA = copied.mainA;
@@ -627,12 +635,14 @@
   function buildConfigObject() {
     return {
       version: 3,
+      baseBpm: Math.max(40, parseFloat(baseBpmInput.value) || 120),
       bpm: Math.max(40, parseFloat(bpmInput.value) || 120),
       volume: parseFloat(volInput.value) || 1,
       activeSongId,
       songs: songs.map((s) => ({
         id: s.id,
         name: s.name,
+        baseBpm: s.baseBpm || s.bpm || 120,
         bpm: s.bpm,
         fileName: s.fileName || "",
         sections: cloneSections(s.sections)
@@ -644,10 +654,17 @@
 
   function applyConfigObject(cfg) {
     if (!cfg || typeof cfg !== "object") throw new Error("JSON inválido.");
+    if (cfg.baseBpm !== undefined) {
+      const bb = Number(cfg.baseBpm);
+      if (Number.isFinite(bb) && bb >= 40 && bb <= 260) {
+        baseBpmInput.value = bb;
+      }
+    }
     if (cfg.bpm !== undefined) {
       const bpm = Number(cfg.bpm);
       if (Number.isFinite(bpm) && bpm >= 40 && bpm <= 260) {
         bpmInput.value = bpm;
+        if (cfg.baseBpm === undefined) baseBpmInput.value = bpm;
       }
     }
     if (cfg.volume !== undefined) {
@@ -673,6 +690,7 @@
         .map((s, idx) => ({
           id: typeof s.id === "string" && s.id ? s.id : ("song_" + Date.now() + "_" + idx),
           name: String(s.name),
+          baseBpm: Math.max(40, Number(s.baseBpm || s.bpm) || 120),
           bpm: Math.max(40, Number(s.bpm) || 120),
           fileName: typeof s.fileName === "string" ? s.fileName : "",
           sections: cloneSections(s.sections)
@@ -711,6 +729,7 @@
     if (!activeSongId) return;
     const cur = songs.find((s) => s.id === activeSongId);
     if (!cur) return;
+    cur.baseBpm = Math.max(40, parseFloat(baseBpmInput.value) || 120);
     cur.bpm = Math.max(40, parseFloat(bpmInput.value) || 120);
     cur.sections = cloneSections(sections);
     renderSongList();
@@ -1143,8 +1162,13 @@
     const startAt = s + safeOffset;
     const remaining = Math.max(0.01, e - startAt);
 
+    const baseBpm = Math.max(40, parseFloat(baseBpmInput.value) || 120);
+    const targetBpm = Math.max(40, parseFloat(bpmInput.value) || 120);
+    const rate = Math.max(0.5, Math.min(2.0, targetBpm / baseBpm));
+
     const src = audioCtx.createBufferSource();
     src.buffer = audioBuffer;
+    src.playbackRate.value = rate;
     src.connect(gainNode);
     src.start(0, startAt, remaining);
 
@@ -1174,7 +1198,7 @@
       } else {
         playSectionNow(name, 0);
       }
-    }, remaining * 1000);
+    }, (remaining / rate) * 1000);
   }
 
   function triggerSection(name) {
@@ -1267,11 +1291,22 @@
   document.getElementById("btnEndMinus").addEventListener("click", () => nudgeMarker("end", -0.01));
   document.getElementById("btnEndPlus").addEventListener("click", () => nudgeMarker("end", 0.01));
 
-  bpmInput.addEventListener("change", () => {
+  function handleBpmChange() {
+    const baseBpm = Math.max(40, parseFloat(baseBpmInput.value) || 120);
+    const targetBpm = Math.max(40, parseFloat(bpmInput.value) || 120);
+    const rate = Math.max(0.5, Math.min(2.0, targetBpm / baseBpm));
+    if (currentSource && isPlaying) {
+      try { currentSource.playbackRate.value = rate; } catch (_) {}
+    }
     syncActiveSongMeta();
     saveCfg();
     drawWave();
-  });
+    statusEl.textContent = "BPM " + targetBpm + " (velocidade " + rate.toFixed(2) + "x)";
+  }
+  baseBpmInput.addEventListener("input", handleBpmChange);
+  baseBpmInput.addEventListener("change", handleBpmChange);
+  bpmInput.addEventListener("input", handleBpmChange);
+  bpmInput.addEventListener("change", handleBpmChange);
   volInput.addEventListener("input", () => {
     if (gainNode) gainNode.gain.value = parseFloat(volInput.value) || 0;
     saveCfg();
