@@ -1,65 +1,1359 @@
 <!DOCTYPE html>
-<html lang="pt-PT">
+<html lang="pt-BR">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Arranjador Looper</title>
-  <style>
-    body { margin: 16px; background: #111318; color: #f3f4f6; font-family: system-ui, sans-serif; }
-    button { width: 100%; padding: 14px; font-size: 16px; font-weight: 700; border: 0; border-radius: 10px; background: #2563eb; color: #fff; }
-    #status { margin-top: 12px; font-size: 14px; color: #93c5fd; word-break: break-word; }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Arranjador Looper</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    padding: 12px;
+    background: #111318;
+    color: #f3f4f6;
+    font-family: system-ui, -apple-system, sans-serif;
+  }
+  .card {
+    background: #1b1f2a;
+    border: 1px solid #2d3446;
+    border-radius: 12px;
+    padding: 12px;
+    margin-bottom: 12px;
+  }
+  .row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  label {
+    font-size: 12px;
+    color: #9ca3af;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1;
+    min-width: 82px;
+  }
+  input[type="text"], input[type="number"], input[type="range"], textarea {
+    width: 100%;
+    padding: 8px;
+    border-radius: 8px;
+    border: 1px solid #374151;
+    background: #0f1218;
+    color: #fff;
+    font-size: 14px;
+  }
+  textarea {
+    font-family: monospace;
+    font-size: 12px;
+    min-height: 76px;
+    resize: vertical;
+  }
+  button {
+    border: none;
+    border-radius: 10px;
+    padding: 11px 12px;
+    font-weight: 700;
+    font-size: 13px;
+    color: #fff;
+    background: #374151;
+    cursor: pointer;
+  }
+  button:active { transform: scale(0.98); }
+  .btn-load { background: #2563eb; width: 100%; margin-bottom: 8px; font-size: 14px; }
+  .btn-main { flex: 1; padding: 18px 10px; font-size: 16px; background: #1f2937; border: 2px solid #374151; }
+  .btn-main.active { background: #16a34a; border-color: #4ade80; }
+  .btn-main.queued { background: #ca8a04; border-color: #fde047; }
+  .btn-fill { flex: 1; padding: 18px 10px; font-size: 16px; background: #7c2d12; border: 2px solid #ea580c; }
+  .btn-fill.active { background: #ea580c; border-color: #fdba74; }
+  .btn-stop { background: #dc2626; width: 100%; margin-top: 10px; padding: 14px; font-size: 15px; }
+  .btn-sec { background: #334155; font-size: 12px; padding: 8px 10px; }
+  .btn-sec.selected { background: #2563eb; }
+  .btn-danger { background: #991b1b; font-size: 12px; padding: 8px 10px; }
+  .btn-key.listening { background: #d97706; }
+  canvas {
+    width: 100%;
+    height: 154px;
+    background: #0b0d12;
+    border-radius: 8px;
+    display: block;
+    margin-top: 8px;
+    touch-action: none;
+  }
+  .zoom-bar {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    flex-wrap: wrap;
+    margin-top: 8px;
+  }
+  .zoom-label {
+    font-size: 12px;
+    color: #cbd5e1;
+    min-width: 48px;
+    text-align: center;
+    font-weight: 700;
+  }
+  #waveScroll {
+    margin-top: 6px;
+    padding: 0;
+  }
+  .hint {
+    font-size: 11px;
+    color: #9ca3af;
+    margin-top: 5px;
+  }
+  #status {
+    font-size: 12px;
+    color: #93c5fd;
+    margin-top: 6px;
+    word-break: break-word;
+  }
+  .section-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: #cbd5e1;
+    margin-bottom: 8px;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+  }
+  .song-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .song-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: #12151e;
+    border: 1px solid #2b3245;
+    border-radius: 10px;
+    padding: 8px;
+  }
+  .song-item.active {
+    border-color: #3b82f6;
+    background: #162238;
+  }
+  .song-info {
+    flex: 1;
+    min-width: 0;
+    cursor: pointer;
+  }
+  .song-name {
+    font-size: 13px;
+    font-weight: 700;
+    color: #f3f4f6;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .song-meta {
+    font-size: 11px;
+    color: #9ca3af;
+    margin-top: 2px;
+  }
+</style>
 </head>
 <body>
-  <button id="btnLoad" type="button">Carregar MP3 / WAV</button>
-  <input id="fileInput" type="file" accept="audio/*,.mp3,.wav" style="display:none">
+
+<div class="card">
+  <button class="btn-load" id="btnLoad">Carregar MP3 / WAV</button>
+  <input type="file" id="fileInput" accept="audio/*,.mp3,.wav" style="display:none">
+  <div class="row">
+    <label>BPM
+      <input type="number" id="bpmInput" value="120" min="40" max="260" step="0.5">
+    </label>
+    <label>Volume
+      <input type="range" id="volInput" min="0" max="1.5" step="0.01" value="1">
+    </label>
+  </div>
+  <canvas id="wave"></canvas>
+  <div class="zoom-bar">
+    <button class="btn-sec" id="btnZoomOut">Zoom -</button>
+    <span class="zoom-label" id="zoomLabel">1.0x</span>
+    <button class="btn-sec" id="btnZoomIn">Zoom +</button>
+    <button class="btn-sec" id="btnZoomReset">1x</button>
+    <button class="btn-sec" id="btnZoomFit" style="flex:1;">Focar trecho</button>
+    <button class="btn-sec selected" id="btnFollow">Seguir cursor</button>
+  </div>
+  <input type="range" id="waveScroll" min="0" max="0" step="0.001" value="0" disabled>
+  <div class="hint">Arraste a barra verde (início) ou vermelha (fim), ou use pinça com 2 dedos para dar zoom (até 64x).</div>
   <div id="status">Nenhum áudio carregado.</div>
+</div>
 
-  <script>
-    const btnLoad = document.getElementById("btnLoad");
-    const fileInput = document.getElementById("fileInput");
-    const statusEl = document.getElementById("status");
-    let audioCtx = null;
-    let currentSource = null;
+<div class="card">
+  <div class="row" style="margin-bottom:8px;">
+    <button class="btn-sec selected" data-edit="mainA">Editar Main A</button>
+    <button class="btn-sec" data-edit="mainB">Editar Main B</button>
+    <button class="btn-sec" data-edit="fill">Editar Fill</button>
+  </div>
+  <div class="row">
+    <label>Início (s)
+      <input type="number" id="startInput" value="0" min="0" step="0.01">
+    </label>
+    <label>Compassos (4/4)
+      <input type="number" id="barsInput" value="4" min="1" max="64" step="1">
+    </label>
+    <label>Fim (s)
+      <input type="number" id="endInput" value="8" min="0.05" step="0.01">
+    </label>
+  </div>
+  <div class="row" style="margin-top:8px;">
+    <button class="btn-sec" id="btnStartMinus">-10ms Início</button>
+    <button class="btn-sec" id="btnStartPlus">+10ms Início</button>
+    <button class="btn-sec" id="btnEndMinus">-10ms Fim</button>
+    <button class="btn-sec" id="btnEndPlus">+10ms Fim</button>
+  </div>
+  <div class="row" style="margin-top:8px;">
+    <button class="btn-sec" id="btnCalcBars" style="flex:1;">Ajustar fim pelo BPM e compassos</button>
+  </div>
+</div>
 
-    function ensureCtx() {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!audioCtx) audioCtx = new AC();
-      if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+<div class="card">
+  <div class="row">
+    <button class="btn-main" id="btnMainA">MAIN A</button>
+    <button class="btn-main" id="btnMainB">MAIN B</button>
+    <button class="btn-fill" id="btnFill">FILL</button>
+  </div>
+  <button class="btn-stop" id="btnStop">PARAR</button>
+</div>
+
+<div class="card">
+  <div class="section-title">Lista de Músicas (Repertório)</div>
+  <div class="row">
+    <input type="text" id="songNameInput" placeholder="Nome da música" style="flex:1; min-width:140px;">
+    <button class="btn-sec selected" id="btnSaveSong">Salvar faixa</button>
+    <button class="btn-sec" id="btnNewSong">Nova</button>
+  </div>
+  <div class="song-list" id="songList"></div>
+  <div class="hint">Cada faixa guarda áudio (quando disponível no aparelho), BPM e cortes de Main A, Main B e Fill.</div>
+</div>
+
+<div class="card">
+  <div class="section-title">Teclado / Pedal Bluetooth</div>
+  <div class="row">
+    <button class="btn-sec btn-key" data-bind="mainA" id="bindMainA" style="flex:1;">Main A: 1</button>
+    <button class="btn-sec btn-key" data-bind="mainB" id="bindMainB" style="flex:1;">Main B: 2</button>
+    <button class="btn-sec btn-key" data-bind="fill" id="bindFill" style="flex:1;">Fill: 3</button>
+    <button class="btn-sec btn-key" data-bind="stop" id="bindStop" style="flex:1;">Parar: Space</button>
+  </div>
+  <div class="hint">Toque em um botão acima e pressione a tecla ou pedal Bluetooth para remapear.</div>
+</div>
+
+<div class="card">
+  <div class="section-title">Backup JSON do Repertório e Marcações</div>
+  <div class="row" style="margin-bottom:8px;">
+    <button class="btn-sec" id="btnExportJson" style="flex:1;">Exportar JSON</button>
+    <button class="btn-sec" id="btnImportJson" style="flex:1;">Importar JSON</button>
+    <button class="btn-sec" id="btnApplyJson" style="flex:1;">Aplicar texto</button>
+    <input type="file" id="jsonInput" accept="application/json,.json" style="display:none">
+  </div>
+  <textarea id="jsonBox" placeholder="O JSON exportado aparece aqui; você também pode colar um backup e tocar em Aplicar texto."></textarea>
+</div>
+
+<script>
+(() => {
+  const STORAGE_KEY = "arranjador_looper_cfg_v3";
+  const IDB_NAME = "arranjador_looper_audio_db";
+  const IDB_STORE = "tracks";
+  const MAX_ZOOM = 64;
+
+  let audioCtx = null;
+  let gainNode = null;
+  let audioBuffer = null;
+  let currentSource = null;
+  let switchTimer = null;
+  let rafId = null;
+  let currentRawAudio = null;
+  let currentAudioFileName = "";
+
+  let editing = "mainA";
+  let activeSection = null;
+  let lastMain = "mainA";
+  let queuedSection = null;
+  let isPlaying = false;
+  let listeningAction = null;
+  let draggingHandle = null;
+
+  let playStartSec = 0;
+  let playEndSec = 0;
+  let playDurSec = 0;
+  let playCtxStartTime = 0;
+  let playheadSec = 0;
+  let followPlayhead = true;
+
+  let zoomLevel = 1;
+  let viewStart = 0;
+  const activePointers = new Map();
+  let pinchStartDist = 0;
+  let pinchStartZoom = 1;
+  let pinchCenterTime = 0;
+
+  let songs = [];
+  let activeSongId = null;
+
+  const sections = {
+    mainA: { start: 0, bars: 4, end: 8 },
+    mainB: { start: 8, bars: 4, end: 16 },
+    fill:  { start: 16, bars: 1, end: 18 }
+  };
+
+  const keyMap = {
+    mainA: "Digit1",
+    mainB: "Digit2",
+    fill: "Digit3",
+    stop: "Space"
+  };
+
+  const fileInput = document.getElementById("fileInput");
+  const jsonInput = document.getElementById("jsonInput");
+  const jsonBox = document.getElementById("jsonBox");
+  const bpmInput = document.getElementById("bpmInput");
+  const volInput = document.getElementById("volInput");
+  const startInput = document.getElementById("startInput");
+  const barsInput = document.getElementById("barsInput");
+  const endInput = document.getElementById("endInput");
+  const statusEl = document.getElementById("status");
+  const canvas = document.getElementById("wave");
+  const ctx2d = canvas.getContext("2d");
+  const zoomLabel = document.getElementById("zoomLabel");
+  const waveScroll = document.getElementById("waveScroll");
+  const songNameInput = document.getElementById("songNameInput");
+  const songListEl = document.getElementById("songList");
+  const btnFollow = document.getElementById("btnFollow");
+
+  function clampSectionBounds(sec) {
+    const maxDur = audioBuffer ? audioBuffer.duration : 3600;
+    const s = Math.max(0, Math.min(Number(sec.start) || 0, Math.max(0, maxDur - 0.05)));
+    const e = Math.max(s + 0.05, Math.min(Number(sec.end) || (s + 0.05), maxDur));
+    sec.start = s;
+    sec.end = e;
+    return { s, e, dur: e - s };
+  }
+
+  function openAudioDb() {
+    return new Promise((resolve, reject) => {
+      if (!window.indexedDB) return reject(new Error("IndexedDB indisponível"));
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) {
+          db.createObjectStore(IDB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function saveAudioBytes(songId, arrayBuf, fileName) {
+    if (!songId || !arrayBuf) return;
+    try {
+      const db = await openAudioDb();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(IDB_STORE, "readwrite");
+        tx.objectStore(IDB_STORE).put({ data: arrayBuf.slice(0), fileName: fileName || "" }, songId);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+    } catch (_) {}
+  }
+
+  async function loadAudioBytes(songId) {
+    if (!songId) return null;
+    try {
+      const db = await openAudioDb();
+      const rec = await new Promise((resolve, reject) => {
+        const tx = db.transaction(IDB_STORE, "readonly");
+        const req = tx.objectStore(IDB_STORE).get(songId);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => reject(req.error);
+      });
+      db.close();
+      return rec;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function deleteAudioBytes(songId) {
+    if (!songId) return;
+    try {
+      const db = await openAudioDb();
+      await new Promise((resolve) => {
+        const tx = db.transaction(IDB_STORE, "readwrite");
+        tx.objectStore(IDB_STORE).delete(songId);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+      db.close();
+    } catch (_) {}
+  }
+
+  function cloneSections(src) {
+    return {
+      mainA: { start: Number(src.mainA.start) || 0, bars: parseInt(src.mainA.bars, 10) || 4, end: Number(src.mainA.end) || 8 },
+      mainB: { start: Number(src.mainB.start) || 0, bars: parseInt(src.mainB.bars, 10) || 4, end: Number(src.mainB.end) || 16 },
+      fill:  { start: Number(src.fill.start) || 0, bars: parseInt(src.fill.bars, 10) || 1, end: Number(src.fill.end) || 18 }
+    };
+  }
+
+  function renderSongList() {
+    songListEl.innerHTML = "";
+    if (!songs.length) {
+      const empty = document.createElement("div");
+      empty.className = "hint";
+      empty.textContent = "Nenhuma música salva ainda. Carregue um áudio, ajuste os cortes e toque em Salvar faixa.";
+      songListEl.appendChild(empty);
+      return;
+    }
+    songs.forEach((song) => {
+      const item = document.createElement("div");
+      item.className = "song-item" + (song.id === activeSongId ? " active" : "");
+
+      const info = document.createElement("div");
+      info.className = "song-info";
+      info.addEventListener("click", () => selectSong(song.id));
+
+      const title = document.createElement("div");
+      title.className = "song-name";
+      title.textContent = song.name;
+
+      const meta = document.createElement("div");
+      meta.className = "song-meta";
+      meta.textContent = song.bpm + " BPM • A:" + song.sections.mainA.bars + "c B:" + song.sections.mainB.bars + "c F:" + song.sections.fill.bars + "c" + (song.fileName ? " • " + song.fileName : "");
+
+      info.appendChild(title);
+      info.appendChild(meta);
+
+      const delBtn = document.createElement("button");
+      delBtn.className = "btn-danger";
+      delBtn.textContent = "Excluir";
+      delBtn.addEventListener("click", async (ev) => {
+        ev.stopPropagation();
+        songs = songs.filter((s) => s.id !== song.id);
+        await deleteAudioBytes(song.id);
+        if (activeSongId === song.id) activeSongId = null;
+        saveCfg();
+        renderSongList();
+        statusEl.textContent = "Música removida: " + song.name;
+      });
+
+      item.appendChild(info);
+      item.appendChild(delBtn);
+      songListEl.appendChild(item);
+    });
+  }
+
+  async function saveCurrentSong() {
+    const rawName = (songNameInput.value || "").trim() || currentAudioFileName.replace(/\.[^.]+$/, "") || ("Música " + (songs.length + 1));
+    const bpm = Math.max(40, parseFloat(bpmInput.value) || 120);
+    let song = songs.find((s) => s.id === activeSongId && s.name.toLowerCase() === rawName.toLowerCase());
+    if (!song) {
+      song = {
+        id: "song_" + Date.now() + "_" + Math.floor(Math.random() * 1000),
+        name: rawName,
+        bpm,
+        fileName: currentAudioFileName || "",
+        sections: cloneSections(sections)
+      };
+      songs.push(song);
+    } else {
+      song.name = rawName;
+      song.bpm = bpm;
+      if (currentAudioFileName) song.fileName = currentAudioFileName;
+      song.sections = cloneSections(sections);
+    }
+    activeSongId = song.id;
+    songNameInput.value = song.name;
+    if (currentRawAudio) {
+      await saveAudioBytes(song.id, currentRawAudio, song.fileName);
+    }
+    saveCfg();
+    renderSongList();
+    statusEl.textContent = "Faixa salva: " + song.name + " (" + song.bpm + " BPM)";
+  }
+
+  async function selectSong(songId) {
+    const song = songs.find((s) => s.id === songId);
+    if (!song) return;
+    stopPlayback();
+    activeSongId = song.id;
+    songNameInput.value = song.name;
+    bpmInput.value = song.bpm;
+    const copied = cloneSections(song.sections);
+    sections.mainA = copied.mainA;
+    sections.mainB = copied.mainB;
+    sections.fill = copied.fill;
+    currentAudioFileName = song.fileName || "";
+
+    const rec = await loadAudioBytes(song.id);
+    if (rec && rec.data) {
+      try {
+        ensureAudio();
+        currentRawAudio = rec.data.slice(0);
+        audioBuffer = await audioCtx.decodeAudioData(rec.data.slice(0));
+        zoomLevel = 1;
+        viewStart = 0;
+        playheadSec = sections[editing].start;
+        syncZoomUI();
+        syncEditorInputs();
+        saveCfg();
+        renderSongList();
+        statusEl.textContent = "Faixa pronta: " + song.name + " (" + audioBuffer.duration.toFixed(2) + "s)";
+        return;
+      } catch (_) {}
     }
 
-    btnLoad.addEventListener("click", () => {
-      ensureCtx();
-      fileInput.value = "";
-      statusEl.textContent = "A abrir seletor...";
-      fileInput.click();
-    });
+    saveCfg();
+    syncZoomUI();
+    syncEditorInputs();
+    renderSongList();
+    statusEl.textContent = "Marcações de " + song.name + " carregadas. Selecione o arquivo de áudio se ainda não estiver salvo.";
+  }
 
-    fileInput.addEventListener("change", async () => {
-      const file = fileInput.files && fileInput.files[0];
-      if (!file) {
-        statusEl.textContent = "Nenhum ficheiro selecionado.";
+  function getViewWindow() {
+    if (!audioBuffer) return { start: 0, dur: 1 };
+    const total = audioBuffer.duration;
+    const dur = Math.max(0.05, total / zoomLevel);
+    const maxStart = Math.max(0, total - dur);
+    viewStart = Math.max(0, Math.min(viewStart, maxStart));
+    return { start: viewStart, dur };
+  }
+
+  function syncZoomUI() {
+    zoomLabel.textContent = zoomLevel.toFixed(1) + "x";
+    if (!audioBuffer || zoomLevel <= 1.001) {
+      waveScroll.min = 0;
+      waveScroll.max = 0;
+      waveScroll.value = 0;
+      waveScroll.disabled = true;
+      return;
+    }
+    const { start, dur } = getViewWindow();
+    const maxStart = Math.max(0, audioBuffer.duration - dur);
+    waveScroll.disabled = false;
+    waveScroll.min = 0;
+    waveScroll.max = maxStart.toFixed(3);
+    waveScroll.value = start.toFixed(3);
+  }
+
+  function setZoom(nextZoom, anchorTime) {
+    const clamped = Math.max(1, Math.min(MAX_ZOOM, nextZoom));
+    if (!audioBuffer) {
+      zoomLevel = clamped;
+      viewStart = 0;
+      syncZoomUI();
+      return;
+    }
+    const oldWin = getViewWindow();
+    const sec = sections[editing];
+    const center = Number.isFinite(anchorTime)
+      ? anchorTime
+      : (isPlaying ? playheadSec : (zoomLevel === 1 ? (sec.start + sec.end) * 0.5 : oldWin.start + oldWin.dur * 0.5));
+    const rel = Math.max(0, Math.min(1, (center - oldWin.start) / Math.max(0.001, oldWin.dur)));
+    zoomLevel = clamped;
+    const newDur = Math.max(0.05, audioBuffer.duration / zoomLevel);
+    viewStart = center - rel * newDur;
+    getViewWindow();
+    syncZoomUI();
+    drawWave();
+  }
+
+  function focusSelectedSection() {
+    if (!audioBuffer) return;
+    const sec = sections[editing];
+    const segDur = Math.max(0.1, sec.end - sec.start);
+    const targetDur = Math.min(audioBuffer.duration, segDur * 1.45);
+    zoomLevel = Math.max(1, Math.min(MAX_ZOOM, audioBuffer.duration / targetDur));
+    const center = (sec.start + sec.end) * 0.5;
+    const actualDur = Math.max(0.05, audioBuffer.duration / zoomLevel);
+    viewStart = center - actualDur * 0.5;
+    getViewWindow();
+    syncZoomUI();
+    drawWave();
+  }
+
+  function formatKeyCode(code) {
+    if (!code) return "-";
+    if (code.startsWith("Digit")) return code.slice(5);
+    if (code.startsWith("Key")) return code.slice(3);
+    return code;
+  }
+
+  function renderKeyButtons() {
+    document.getElementById("bindMainA").textContent =
+      listeningAction === "mainA" ? "Main A: aperte..." : "Main A: " + formatKeyCode(keyMap.mainA);
+    document.getElementById("bindMainB").textContent =
+      listeningAction === "mainB" ? "Main B: aperte..." : "Main B: " + formatKeyCode(keyMap.mainB);
+    document.getElementById("bindFill").textContent =
+      listeningAction === "fill" ? "Fill: aperte..." : "Fill: " + formatKeyCode(keyMap.fill);
+    document.getElementById("bindStop").textContent =
+      listeningAction === "stop" ? "Parar: aperte..." : "Parar: " + formatKeyCode(keyMap.stop);
+
+    document.querySelectorAll(".btn-key").forEach((b) => {
+      b.classList.toggle("listening", b.dataset.bind === listeningAction);
+    });
+  }
+
+  function buildConfigObject() {
+    return {
+      version: 3,
+      bpm: Math.max(40, parseFloat(bpmInput.value) || 120),
+      volume: parseFloat(volInput.value) || 1,
+      activeSongId,
+      songs: songs.map((s) => ({
+        id: s.id,
+        name: s.name,
+        bpm: s.bpm,
+        fileName: s.fileName || "",
+        sections: cloneSections(s.sections)
+      })),
+      sections: cloneSections(sections),
+      keyMap: { ...keyMap }
+    };
+  }
+
+  function applyConfigObject(cfg) {
+    if (!cfg || typeof cfg !== "object") throw new Error("JSON inválido.");
+    if (cfg.bpm !== undefined) {
+      const bpm = Number(cfg.bpm);
+      if (Number.isFinite(bpm) && bpm >= 40 && bpm <= 260) {
+        bpmInput.value = bpm;
+      }
+    }
+    if (cfg.volume !== undefined) {
+      const vol = Number(cfg.volume);
+      if (Number.isFinite(vol) && vol >= 0 && vol <= 1.5) {
+        volInput.value = vol;
+        if (gainNode) gainNode.gain.value = vol;
+      }
+    }
+    if (cfg.sections && typeof cfg.sections === "object") {
+      ["mainA", "mainB", "fill"].forEach((k) => {
+        const src = cfg.sections[k];
+        if (!src || typeof src !== "object") return;
+        const start = Math.max(0, Number(src.start) || 0);
+        const bars = Math.max(1, parseInt(src.bars, 10) || 1);
+        const end = Math.max(start + 0.05, Number(src.end) || (start + 1));
+        sections[k] = { start, bars, end };
+      });
+    }
+    if (Array.isArray(cfg.songs)) {
+      songs = cfg.songs
+        .filter((s) => s && typeof s === "object" && s.name && s.sections)
+        .map((s, idx) => ({
+          id: typeof s.id === "string" && s.id ? s.id : ("song_" + Date.now() + "_" + idx),
+          name: String(s.name),
+          bpm: Math.max(40, Number(s.bpm) || 120),
+          fileName: typeof s.fileName === "string" ? s.fileName : "",
+          sections: cloneSections(s.sections)
+        }));
+    }
+    if (typeof cfg.activeSongId === "string" && songs.some((s) => s.id === cfg.activeSongId)) {
+      activeSongId = cfg.activeSongId;
+      const cur = songs.find((s) => s.id === activeSongId);
+      if (cur) songNameInput.value = cur.name;
+    }
+    if (cfg.keyMap && typeof cfg.keyMap === "object") {
+      ["mainA", "mainB", "fill", "stop"].forEach((k) => {
+        if (typeof cfg.keyMap[k] === "string" && cfg.keyMap[k].trim()) {
+          keyMap[k] = cfg.keyMap[k].trim();
+        }
+      });
+    }
+    saveCfg();
+    syncEditorInputs();
+    renderKeyButtons();
+    renderSongList();
+  }
+
+  function loadCfg() {
+    try {
+      const raw =
+        localStorage.getItem(STORAGE_KEY) ||
+        localStorage.getItem("arranjador_looper_cfg_v2") ||
+        localStorage.getItem("arranjador_looper_cfg_v1");
+      if (!raw) return;
+      applyConfigObject(JSON.parse(raw));
+    } catch (_) {}
+  }
+
+  function syncActiveSongMeta() {
+    if (!activeSongId) return;
+    const cur = songs.find((s) => s.id === activeSongId);
+    if (!cur) return;
+    cur.bpm = Math.max(40, parseFloat(bpmInput.value) || 120);
+    cur.sections = cloneSections(sections);
+    renderSongList();
+  }
+
+  function saveCfg() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(buildConfigObject()));
+    } catch (_) {}
+  }
+
+  function ensureAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new AC();
+      gainNode = audioCtx.createGain();
+      gainNode.gain.value = parseFloat(volInput.value) || 1;
+      gainNode.connect(audioCtx.destination);
+    }
+    if (audioCtx.state !== "running") {
+      audioCtx.resume().catch(() => {});
+    }
+  }
+
+  function syncEditorInputs() {
+    const s = sections[editing];
+    startInput.value = Number(s.start).toFixed(2);
+    barsInput.value = s.bars;
+    endInput.value = Number(s.end).toFixed(2);
+    document.querySelectorAll("[data-edit]").forEach((b) => {
+      b.classList.toggle("selected", b.dataset.edit === editing);
+    });
+    drawWave();
+  }
+
+  function reconcileActiveLoopBounds() {
+    if (!isPlaying || !activeSection || !audioBuffer) return;
+    const { s, e, dur } = clampSectionBounds(sections[activeSection]);
+    const inside = playheadSec >= s && playheadSec < e;
+    if (Math.abs(s - playStartSec) > 0.0005 || Math.abs(e - playEndSec) > 0.0005) {
+      playSectionNow(activeSection, inside ? playheadSec : s);
+    } else {
+      playStartSec = s;
+      playEndSec = e;
+      playDurSec = dur;
+    }
+  }
+
+  function calcEndFromBars() {
+    const bpm = Math.max(40, parseFloat(bpmInput.value) || 120);
+    const bars = Math.max(1, parseInt(barsInput.value, 10) || 1);
+    const start = Math.max(0, parseFloat(startInput.value) || 0);
+    const barSec = (60 / bpm) * 4;
+    let end = start + bars * barSec;
+    if (audioBuffer && end > audioBuffer.duration) {
+      end = audioBuffer.duration;
+    }
+    sections[editing] = { start, bars, end: Math.max(start + 0.05, end) };
+    endInput.value = sections[editing].end.toFixed(2);
+    syncActiveSongMeta();
+    saveCfg();
+    reconcileActiveLoopBounds();
+    drawWave();
+    statusEl.textContent = editing.toUpperCase() + ": " + bars + " compasso(s) (" + (sections[editing].end - start).toFixed(2) + "s)";
+  }
+
+  function nudgeMarker(which, deltaSec) {
+    const sec = sections[editing];
+    const maxDur = audioBuffer ? audioBuffer.duration : 3600;
+    if (which === "start") {
+      sec.start = Math.max(0, Math.min(sec.end - 0.05, sec.start + deltaSec));
+    } else {
+      sec.end = Math.min(maxDur, Math.max(sec.start + 0.05, sec.end + deltaSec));
+    }
+    syncActiveSongMeta();
+    saveCfg();
+    reconcileActiveLoopBounds();
+    syncEditorInputs();
+    statusEl.textContent = editing.toUpperCase() + ": " + sec.start.toFixed(2) + "s - " + sec.end.toFixed(2) + "s";
+  }
+
+  function drawGridMeasures(w, h, winStart, winDur) {
+    const bpm = Math.max(40, parseFloat(bpmInput.value) || 120);
+    const beatsPerBar = 4;
+    const secPerBeat = 60 / bpm;
+    const secPerBar = secPerBeat * beatsPerBar;
+    const rulerH = 22;
+
+    ctx2d.fillStyle = "rgba(15, 23, 42, 0.92)";
+    ctx2d.fillRect(0, 0, w, rulerH);
+
+    const firstBar = Math.max(0, Math.floor(winStart / secPerBar));
+    const lastBar = Math.ceil((winStart + winDur) / secPerBar);
+    const pxPerBar = (secPerBar / Math.max(0.001, winDur)) * w;
+    const pxPerBeat = pxPerBar / beatsPerBar;
+    const pxPerSub = pxPerBeat / 2;
+
+    ctx2d.font = "10px monospace";
+    ctx2d.textBaseline = "middle";
+
+    for (let m = firstBar; m <= lastBar; m++) {
+      const barSec = m * secPerBar;
+      const mx = ((barSec - winStart) / winDur) * w;
+
+      if (mx >= -2 && mx <= w + 2) {
+        ctx2d.strokeStyle = "rgba(148, 163, 184, 0.65)";
+        ctx2d.lineWidth = 1.25;
+        ctx2d.beginPath();
+        ctx2d.moveTo(mx, 0);
+        ctx2d.lineTo(mx, h);
+        ctx2d.stroke();
+
+        if (pxPerBar > 20) {
+          ctx2d.fillStyle = "#e2e8f0";
+          ctx2d.fillText("M" + (m + 1), mx + 3, rulerH * 0.5);
+        }
+      }
+
+      if (pxPerBeat >= 7) {
+        for (let b = 1; b < beatsPerBar; b++) {
+          const bSec = barSec + b * secPerBeat;
+          const bx = ((bSec - winStart) / winDur) * w;
+          if (bx < -2 || bx > w + 2) continue;
+
+          ctx2d.strokeStyle = "rgba(148, 163, 184, 0.34)";
+          ctx2d.lineWidth = 1;
+          ctx2d.beginPath();
+          ctx2d.moveTo(bx, rulerH * 0.45);
+          ctx2d.lineTo(bx, rulerH);
+          ctx2d.stroke();
+
+          ctx2d.strokeStyle = "rgba(148, 163, 184, 0.12)";
+          ctx2d.beginPath();
+          ctx2d.moveTo(bx, rulerH);
+          ctx2d.lineTo(bx, h);
+          ctx2d.stroke();
+
+          if (pxPerSub >= 10) {
+            const subX = (((b - 0.5) * secPerBeat + barSec - winStart) / winDur) * w;
+            if (subX >= 0 && subX <= w) {
+              ctx2d.strokeStyle = "rgba(148, 163, 184, 0.22)";
+              ctx2d.beginPath();
+              ctx2d.moveTo(subX, rulerH * 0.72);
+              ctx2d.lineTo(subX, rulerH);
+              ctx2d.stroke();
+            }
+          }
+        }
+      }
+    }
+  }
+
+  function drawWave() {
+    const w = canvas.width = canvas.clientWidth || 320;
+    const h = canvas.height = canvas.clientHeight || 154;
+    const rulerH = 22;
+    const waveTop = rulerH;
+    const waveH = h - rulerH;
+
+    ctx2d.fillStyle = "#0b0d12";
+    ctx2d.fillRect(0, 0, w, h);
+
+    if (!audioBuffer) return;
+    const { start: winStart, dur: winDur } = getViewWindow();
+    const sec = sections[editing];
+    const { s: loopS, e: loopE } = clampSectionBounds({ ...sec });
+
+    drawGridMeasures(w, h, winStart, winDur);
+
+    const x1 = ((loopS - winStart) / winDur) * w;
+    const x2 = ((loopE - winStart) / winDur) * w;
+    const fillX1 = Math.max(0, Math.min(w, x1));
+    const fillX2 = Math.max(fillX1, Math.min(w, x2));
+
+    ctx2d.fillStyle = "rgba(2, 6, 23, 0.45)";
+    if (fillX1 > 0) ctx2d.fillRect(0, waveTop, fillX1, waveH);
+    if (fillX2 < w) ctx2d.fillRect(fillX2, waveTop, w - fillX2, waveH);
+
+    if (fillX2 > fillX1) {
+      ctx2d.fillStyle = "rgba(34, 197, 94, 0.20)";
+      ctx2d.fillRect(fillX1, waveTop, fillX2 - fillX1, waveH);
+    }
+
+    const data = audioBuffer.getChannelData(0);
+    const sr = audioBuffer.sampleRate;
+    const startSample = Math.max(0, Math.floor(winStart * sr));
+    const endSample = Math.min(data.length, Math.ceil((winStart + winDur) * sr));
+    const visibleSamples = Math.max(1, endSample - startSample);
+    const step = Math.max(1, Math.floor(visibleSamples / w));
+
+    ctx2d.strokeStyle = "#60a5fa";
+    ctx2d.lineWidth = 1;
+    ctx2d.beginPath();
+    for (let x = 0; x < w; x++) {
+      let min = 1;
+      let max = -1;
+      const base = startSample + Math.floor((x / w) * visibleSamples);
+      const limit = Math.min(endSample, base + step);
+      for (let i = base; i < limit; i++) {
+        const v = data[i] || 0;
+        if (v < min) min = v;
+        if (v > max) max = v;
+      }
+      if (base >= limit) {
+        const v = data[Math.min(data.length - 1, base)] || 0;
+        min = v;
+        max = v;
+      }
+      ctx2d.moveTo(x, waveTop + (1 + min) * 0.5 * waveH);
+      ctx2d.lineTo(x, waveTop + (1 + max) * 0.5 * waveH);
+    }
+    ctx2d.stroke();
+
+    if (x1 >= -12 && x1 <= w + 12) {
+      ctx2d.fillStyle = "#22c55e";
+      ctx2d.fillRect(x1 - 1.5, waveTop, 3, waveH);
+      ctx2d.fillRect(Math.max(0, Math.min(w - 14, x1 - 7)), waveTop, 14, 15);
+    }
+    if (x2 >= -12 && x2 <= w + 12) {
+      ctx2d.fillStyle = "#ef4444";
+      ctx2d.fillRect(x2 - 1.5, waveTop, 3, waveH);
+      ctx2d.fillRect(Math.max(0, Math.min(w - 14, x2 - 7)), h - 15, 14, 15);
+    }
+
+    const clampedPlayhead = isPlaying
+      ? Math.max(playStartSec, Math.min(playEndSec, playheadSec))
+      : Math.max(loopS, Math.min(loopE, playheadSec));
+    const px = ((clampedPlayhead - winStart) / winDur) * w;
+    if (px >= -8 && px <= w + 8) {
+      ctx2d.strokeStyle = isPlaying ? "#facc15" : "#fb7185";
+      ctx2d.lineWidth = 2;
+      ctx2d.beginPath();
+      ctx2d.moveTo(px, 0);
+      ctx2d.lineTo(px, h);
+      ctx2d.stroke();
+
+      ctx2d.fillStyle = isPlaying ? "#facc15" : "#fb7185";
+      ctx2d.beginPath();
+      ctx2d.moveTo(px - 6, 0);
+      ctx2d.lineTo(px + 6, 0);
+      ctx2d.lineTo(px, 9);
+      ctx2d.closePath();
+      ctx2d.fill();
+    }
+
+    ctx2d.fillStyle = "rgba(226, 232, 240, 0.85)";
+    ctx2d.font = "10px monospace";
+    ctx2d.fillText(winStart.toFixed(2) + "s", 6, h - 6);
+    const endTxt = (winStart + winDur).toFixed(2) + "s";
+    ctx2d.fillText(endTxt, Math.max(6, w - ctx2d.measureText(endTxt).width - 6), h - 6);
+  }
+
+  function pointerToTime(clientX) {
+    if (!audioBuffer) return 0;
+    const { start: winStart, dur: winDur } = getViewWindow();
+    const rect = canvas.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+    return Math.max(0, Math.min(audioBuffer.duration, winStart + ratio * winDur));
+  }
+
+  function pinchDistance() {
+    const pts = Array.from(activePointers.values());
+    if (pts.length < 2) return 0;
+    return Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+  }
+
+  canvas.addEventListener("pointerdown", (ev) => {
+    if (!audioBuffer) return;
+    activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    canvas.setPointerCapture(ev.pointerId);
+
+    if (activePointers.size === 2) {
+      draggingHandle = null;
+      const pts = Array.from(activePointers.values());
+      pinchStartDist = Math.max(10, pinchDistance());
+      pinchStartZoom = zoomLevel;
+      pinchCenterTime = pointerToTime((pts[0].x + pts[1].x) * 0.5);
+      return;
+    }
+
+    const t = pointerToTime(ev.clientX);
+    const sec = sections[editing];
+    const distStart = Math.abs(t - sec.start);
+    const distEnd = Math.abs(t - sec.end);
+    draggingHandle = distStart <= distEnd ? "start" : "end";
+    if (draggingHandle === "start") {
+      sec.start = Math.max(0, Math.min(sec.end - 0.05, t));
+    } else {
+      sec.end = Math.min(audioBuffer.duration, Math.max(sec.start + 0.05, t));
+    }
+    syncEditorInputs();
+  });
+
+  canvas.addEventListener("pointermove", (ev) => {
+    if (!audioBuffer || !activePointers.has(ev.pointerId)) return;
+    activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+
+    if (activePointers.size >= 2) {
+      const dist = pinchDistance();
+      if (dist > 0 && pinchStartDist > 0) {
+        setZoom(pinchStartZoom * (dist / pinchStartDist), pinchCenterTime);
+      }
+      return;
+    }
+
+    if (!draggingHandle) return;
+    const t = pointerToTime(ev.clientX);
+    const sec = sections[editing];
+    if (draggingHandle === "start") {
+      sec.start = Math.max(0, Math.min(sec.end - 0.05, t));
+    } else {
+      sec.end = Math.min(audioBuffer.duration, Math.max(sec.start + 0.05, t));
+    }
+    syncEditorInputs();
+    statusEl.textContent = editing.toUpperCase() + ": " + sec.start.toFixed(2) + "s - " + sec.end.toFixed(2) + "s";
+  });
+
+  function stopDrag(ev) {
+    activePointers.delete(ev.pointerId);
+    if (activePointers.size < 2) pinchStartDist = 0;
+    if (draggingHandle && activePointers.size === 0) {
+      draggingHandle = null;
+      syncActiveSongMeta();
+      saveCfg();
+      reconcileActiveLoopBounds();
+    }
+  }
+  canvas.addEventListener("pointerup", stopDrag);
+  canvas.addEventListener("pointercancel", stopDrag);
+
+  waveScroll.addEventListener("input", () => {
+    viewStart = parseFloat(waveScroll.value) || 0;
+    drawWave();
+  });
+
+  document.getElementById("btnZoomIn").addEventListener("click", () => setZoom(zoomLevel * 1.6));
+  document.getElementById("btnZoomOut").addEventListener("click", () => setZoom(zoomLevel / 1.6));
+  document.getElementById("btnZoomReset").addEventListener("click", () => setZoom(1));
+  document.getElementById("btnZoomFit").addEventListener("click", focusSelectedSection);
+  btnFollow.addEventListener("click", () => {
+    followPlayhead = !followPlayhead;
+    btnFollow.classList.toggle("selected", followPlayhead);
+  });
+
+  function updateButtons() {
+    document.getElementById("btnMainA").className =
+      "btn-main" + (activeSection === "mainA" ? " active" : (queuedSection === "mainA" ? " queued" : ""));
+    document.getElementById("btnMainB").className =
+      "btn-main" + (activeSection === "mainB" ? " active" : (queuedSection === "mainB" ? " queued" : ""));
+    document.getElementById("btnFill").className =
+      "btn-fill" + (activeSection === "fill" ? " active" : "");
+  }
+
+  function stopPlayheadLoop() {
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+  }
+
+  function startPlayheadLoop() {
+    stopPlayheadLoop();
+    const tick = () => {
+      if (!isPlaying || !audioCtx || playDurSec <= 0) {
+        drawWave();
         return;
       }
-      statusEl.textContent = "A decodificar " + file.name + "...";
-      try {
-        ensureCtx();
-        const buf = await file.arrayBuffer();
-        const decoded = await audioCtx.decodeAudioData(buf);
-        if (currentSource) {
-          try { currentSource.stop(); } catch (_) {}
+
+      const elapsed = Math.max(0, audioCtx.currentTime - playCtxStartTime);
+      const offset = elapsed % playDurSec;
+      playheadSec = Math.max(playStartSec, Math.min(playEndSec, playStartSec + offset));
+
+      if (followPlayhead && zoomLevel > 1.01 && audioBuffer) {
+        const { start, dur } = getViewWindow();
+        const margin = dur * 0.12;
+        if (playheadSec > start + dur - margin || playheadSec < start) {
+          viewStart = playDurSec < dur
+            ? (playStartSec + playEndSec) * 0.5 - dur * 0.5
+            : Math.max(playStartSec, Math.min(playheadSec - margin, Math.max(0, audioBuffer.duration - dur)));
+          getViewWindow();
+          syncZoomUI();
         }
-        const src = audioCtx.createBufferSource();
-        src.buffer = decoded;
-        src.loop = true;
-        src.connect(audioCtx.destination);
-        src.start(0);
-        currentSource = src;
-        statusEl.textContent = "A tocar: " + file.name + " (" + decoded.duration.toFixed(2) + "s)";
-      } catch (err) {
-        statusEl.textContent = "Erro ao abrir áudio: " + (err && err.message ? err.message : err);
       }
+
+      drawWave();
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function stopPlayback() {
+    if (switchTimer) {
+      clearTimeout(switchTimer);
+      switchTimer = null;
+    }
+    stopPlayheadLoop();
+    if (currentSource) {
+      try { currentSource.stop(); } catch (_) {}
+      currentSource = null;
+    }
+    isPlaying = false;
+    activeSection = null;
+    queuedSection = null;
+    playheadSec = sections[editing].start;
+    updateButtons();
+    drawWave();
+    statusEl.textContent = audioBuffer ? "Parado." : "Nenhum áudio carregado.";
+  }
+
+  function playSectionNow(name, offsetInSectionSec = 0) {
+    ensureAudio();
+    if (!audioBuffer) {
+      statusEl.textContent = "Carregue um arquivo MP3 ou WAV primeiro.";
+      return;
+    }
+    if (switchTimer) {
+      clearTimeout(switchTimer);
+      switchTimer = null;
+    }
+    if (currentSource) {
+      try { currentSource.stop(); } catch (_) {}
+      currentSource = null;
+    }
+
+    const { s, e, dur } = clampSectionBounds(sections[name]);
+    const safeOffset = Math.max(0, Math.min(dur - 0.005, offsetInSectionSec));
+    const startAt = s + safeOffset;
+    const remaining = Math.max(0.01, e - startAt);
+
+    const src = audioCtx.createBufferSource();
+    src.buffer = audioBuffer;
+    src.connect(gainNode);
+    src.start(0, startAt, remaining);
+
+    currentSource = src;
+    activeSection = name;
+    queuedSection = null;
+    isPlaying = true;
+    playStartSec = s;
+    playEndSec = e;
+    playDurSec = dur;
+    playCtxStartTime = audioCtx.currentTime - safeOffset;
+    playheadSec = startAt;
+
+    if (name === "mainA" || name === "mainB") lastMain = name;
+    updateButtons();
+    startPlayheadLoop();
+    statusEl.textContent = "Tocando " + name.toUpperCase() + " (" + s.toFixed(2) + "s - " + e.toFixed(2) + "s)";
+
+    switchTimer = setTimeout(() => {
+      if (!isPlaying) return;
+      if (queuedSection) {
+        const next = queuedSection;
+        queuedSection = null;
+        playSectionNow(next, 0);
+      } else if (name === "fill") {
+        playSectionNow(lastMain, 0);
+      } else {
+        playSectionNow(name, 0);
+      }
+    }, remaining * 1000);
+  }
+
+  function triggerSection(name) {
+    ensureAudio();
+    if (!audioBuffer) {
+      statusEl.textContent = "Carregue um arquivo MP3 ou WAV primeiro.";
+      return;
+    }
+    editing = name;
+    syncEditorInputs();
+
+    if (!isPlaying || name === "fill") {
+      playSectionNow(name, 0);
+    } else {
+      queuedSection = name;
+      updateButtons();
+      statusEl.textContent = name.toUpperCase() + " na fila para o próximo ciclo.";
+    }
+  }
+
+  document.getElementById("btnLoad").addEventListener("click", () => {
+    ensureAudio();
+    fileInput.value = "";
+    statusEl.textContent = "Abrindo seletor de áudio...";
+    fileInput.click();
+  });
+
+  fileInput.addEventListener("change", async () => {
+    const file = fileInput.files && fileInput.files[0];
+    if (!file) {
+      statusEl.textContent = "Nenhum arquivo selecionado.";
+      return;
+    }
+    ensureAudio();
+    statusEl.textContent = "Decodificando " + file.name + "...";
+    try {
+      const arr = await file.arrayBuffer();
+      currentRawAudio = arr.slice(0);
+      currentAudioFileName = file.name;
+      if (!songNameInput.value.trim()) {
+        songNameInput.value = file.name.replace(/\.[^.]+$/, "");
+      }
+      audioBuffer = await audioCtx.decodeAudioData(arr);
+      zoomLevel = 1;
+      viewStart = 0;
+      if (sections.mainA.end > audioBuffer.duration) {
+        sections.mainA.start = 0;
+        sections.mainA.end = Math.min(audioBuffer.duration, 8);
+      }
+      playheadSec = sections[editing].start;
+      if (activeSongId) {
+        await saveAudioBytes(activeSongId, currentRawAudio, currentAudioFileName);
+      }
+      syncZoomUI();
+      syncEditorInputs();
+      statusEl.textContent = "Pronto: " + file.name + " (" + audioBuffer.duration.toFixed(2) + "s)";
+    } catch (err) {
+      statusEl.textContent = "Falha ao abrir áudio: " + (err && err.message ? err.message : err);
+    }
+  });
+
+  document.querySelectorAll("[data-edit]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      editing = btn.dataset.edit;
+      if (!isPlaying) playheadSec = sections[editing].start;
+      syncEditorInputs();
     });
-  </script>
+  });
+
+  startInput.addEventListener("change", () => {
+    sections[editing].start = Math.max(0, parseFloat(startInput.value) || 0);
+    syncActiveSongMeta();
+    saveCfg();
+    reconcileActiveLoopBounds();
+    drawWave();
+  });
+  endInput.addEventListener("change", () => {
+    const s = sections[editing].start;
+    sections[editing].end = Math.max(s + 0.05, parseFloat(endInput.value) || (s + 1));
+    syncActiveSongMeta();
+    saveCfg();
+    reconcileActiveLoopBounds();
+    drawWave();
+  });
+  barsInput.addEventListener("change", calcEndFromBars);
+  barsInput.addEventListener("input", calcEndFromBars);
+  document.getElementById("btnCalcBars").addEventListener("click", calcEndFromBars);
+  document.getElementById("btnStartMinus").addEventListener("click", () => nudgeMarker("start", -0.01));
+  document.getElementById("btnStartPlus").addEventListener("click", () => nudgeMarker("start", 0.01));
+  document.getElementById("btnEndMinus").addEventListener("click", () => nudgeMarker("end", -0.01));
+  document.getElementById("btnEndPlus").addEventListener("click", () => nudgeMarker("end", 0.01));
+
+  bpmInput.addEventListener("change", () => {
+    syncActiveSongMeta();
+    saveCfg();
+    drawWave();
+  });
+  volInput.addEventListener("input", () => {
+    if (gainNode) gainNode.gain.value = parseFloat(volInput.value) || 0;
+    saveCfg();
+  });
+
+  document.getElementById("btnMainA").addEventListener("click", () => triggerSection("mainA"));
+  document.getElementById("btnMainB").addEventListener("click", () => triggerSection("mainB"));
+  document.getElementById("btnFill").addEventListener("click", () => triggerSection("fill"));
+  document.getElementById("btnStop").addEventListener("click", stopPlayback);
+
+  document.getElementById("btnSaveSong").addEventListener("click", saveCurrentSong);
+  document.getElementById("btnNewSong").addEventListener("click", () => {
+    activeSongId = null;
+    songNameInput.value = "";
+    renderSongList();
+    statusEl.textContent = "Digite o nome, carregue o áudio e toque em Salvar faixa.";
+  });
+
+  document.querySelectorAll(".btn-key").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      listeningAction = listeningAction === btn.dataset.bind ? null : btn.dataset.bind;
+      renderKeyButtons();
+    });
+  });
+
+  window.addEventListener("keydown", (ev) => {
+    const code = ev.code || ev.key;
+    if (listeningAction) {
+      ev.preventDefault();
+      keyMap[listeningAction] = code;
+      const mapped = listeningAction;
+      listeningAction = null;
+      saveCfg();
+      renderKeyButtons();
+      statusEl.textContent = "Atalho de " + mapped.toUpperCase() + " definido para " + formatKeyCode(code);
+      return;
+    }
+
+    const tag = (ev.target && ev.target.tagName) ? ev.target.tagName.toLowerCase() : "";
+    if (tag === "input" || tag === "textarea") return;
+
+    if (code === keyMap.mainA) {
+      ev.preventDefault();
+      triggerSection("mainA");
+    } else if (code === keyMap.mainB) {
+      ev.preventDefault();
+      triggerSection("mainB");
+    } else if (code === keyMap.fill) {
+      ev.preventDefault();
+      triggerSection("fill");
+    } else if (code === keyMap.stop) {
+      ev.preventDefault();
+      stopPlayback();
+    }
+  });
+
+  document.getElementById("btnExportJson").addEventListener("click", () => {
+    const text = JSON.stringify(buildConfigObject(), null, 2);
+    jsonBox.value = text;
+    try {
+      const blob = new Blob([text], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "arranjador-looper-backup.json";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (_) {}
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
+    statusEl.textContent = "Backup JSON gerado na caixa abaixo (e copiado se suportado).";
+  });
+
+  document.getElementById("btnImportJson").addEventListener("click", () => {
+    jsonInput.value = "";
+    jsonInput.click();
+  });
+
+  jsonInput.addEventListener("change", async () => {
+    const file = jsonInput.files && jsonInput.files[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      jsonBox.value = text;
+      applyConfigObject(JSON.parse(text));
+      statusEl.textContent = "Backup importado de " + file.name;
+    } catch (err) {
+      statusEl.textContent = "Erro ao importar JSON: " + err.message;
+    }
+  });
+
+  document.getElementById("btnApplyJson").addEventListener("click", () => {
+    try {
+      applyConfigObject(JSON.parse(jsonBox.value));
+      statusEl.textContent = "Backup JSON aplicado com sucesso.";
+    } catch (err) {
+      statusEl.textContent = "JSON inválido: " + err.message;
+    }
+  });
+
+  loadCfg();
+  syncZoomUI();
+  syncEditorInputs();
+  renderKeyButtons();
+  renderSongList();
+})();
+</script>
 </body>
 </html>
